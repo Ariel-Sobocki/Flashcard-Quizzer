@@ -1,0 +1,263 @@
+"""Tests for the quiz modes in quiz_engine.py (step 3, Strategy pattern).
+
+Behaviour under test comes from docs/architecture.md:
+
+* ``QuizMode`` is abstract; every mode raises ``ValueError`` on an empty deck.
+* ``next_card()`` returns ``None`` once the quiz is over.
+* ``SequentialMode`` follows the deck order, 1 to N.
+* ``RandomMode`` shuffles a copy with the injected ``random.Random``.
+* ``AdaptiveMode`` (open point 2, resolved in step 3): the first round goes
+  through the whole deck in order. A missed card stays pending until it is
+  answered correctly twice after its first miss. Each later round asks the
+  pending cards ordered by accumulated misses (most first, ties in deck
+  order). The quiz ends when nothing is pending or after ``max_rounds``
+  rounds, the first pass included. ``max_rounds`` below 1 raises
+  ``ValueError``. A card that appears twice in the deck is asked twice in
+  the first pass, but at most once per retry round.
+
+Answers are simulated by calling ``record_result`` inside a loop over
+``next_card``, exactly as the engine will do.
+"""
+
+import random
+from collections import Counter
+from collections.abc import Callable
+
+import pytest
+
+from models import Flashcard
+from quiz_engine import AdaptiveMode, QuizMode, RandomMode, SequentialMode
+
+# Upper bound for the simulation loop, so a buggy mode fails instead of hanging.
+MAX_STEPS = 200
+
+AnswerFn = Callable[[Flashcard, int], bool]
+
+
+def make_cards(n: int) -> list[Flashcard]:
+    """Return ``n`` distinct cards: Q1/A1, Q2/A2, ..."""
+    return [Flashcard(front=f"Q{i}", back=f"A{i}") for i in range(1, n + 1)]
+
+
+def always(correct: bool) -> AnswerFn:
+    """Answer function that ignores the card and always returns ``correct``."""
+    return lambda card, attempt: correct
+
+
+def scripted(script: dict[Flashcard, list[bool]]) -> AnswerFn:
+    """Answer function driven by a per-card script.
+
+    ``script[card][k]`` is the answer for the k-th time ``card`` is asked
+    (0-based). Cards missing from the script, or asked more times than
+    scripted, are answered correctly.
+    """
+
+    def answer(card: Flashcard, attempt: int) -> bool:
+        answers = script.get(card, [])
+        return answers[attempt] if attempt < len(answers) else True
+
+    return answer
+
+
+def run_quiz(mode: QuizMode, answer: AnswerFn) -> list[Flashcard]:
+    """Drive ``mode`` until it returns ``None`` and return the cards asked.
+
+    Raises:
+        AssertionError: If the mode asks more than ``MAX_STEPS`` cards.
+    """
+    asked: list[Flashcard] = []
+    attempts: Counter[Flashcard] = Counter()
+    while (card := mode.next_card()) is not None:
+        asked.append(card)
+        assert len(asked) <= MAX_STEPS, "the quiz never ended (infinite loop?)"
+        mode.record_result(card, answer(card, attempts[card]))
+        attempts[card] += 1
+    return asked
+
+
+# --------------------------------------------------------------------------- #
+# QuizMode (abstract base)
+# --------------------------------------------------------------------------- #
+
+
+def test_quiz_mode_cannot_be_instantiated() -> None:
+    with pytest.raises(TypeError):
+        QuizMode(make_cards(2))  # type: ignore[abstract]
+
+
+@pytest.mark.parametrize("mode_cls", [SequentialMode, RandomMode, AdaptiveMode])
+def test_any_mode_with_empty_deck_raises_value_error(mode_cls: type[QuizMode]) -> None:
+    with pytest.raises(ValueError):
+        mode_cls([])
+
+
+# --------------------------------------------------------------------------- #
+# SequentialMode
+# --------------------------------------------------------------------------- #
+
+
+def test_sequential_mode_follows_deck_order_then_returns_none() -> None:
+    cards = make_cards(5)
+    mode = SequentialMode(cards)
+
+    asked = run_quiz(mode, always(True))
+
+    assert asked == cards
+    assert mode.next_card() is None
+    assert mode.next_card() is None
+
+
+# --------------------------------------------------------------------------- #
+# RandomMode
+# --------------------------------------------------------------------------- #
+
+
+def test_random_mode_is_deterministic_with_seeded_rng() -> None:
+    cards = make_cards(10)
+
+    first = run_quiz(RandomMode(cards, rng=random.Random(42)), always(True))
+    second = run_quiz(RandomMode(cards, rng=random.Random(42)), always(True))
+
+    assert first == second
+
+
+def test_random_mode_asks_every_card_exactly_once() -> None:
+    cards = make_cards(10)
+    mode = RandomMode(cards, rng=random.Random(42))
+
+    asked = run_quiz(mode, always(False))
+
+    assert Counter(asked) == Counter(cards)
+    assert mode.next_card() is None
+
+
+def test_random_mode_does_not_mutate_original_list() -> None:
+    cards = make_cards(10)
+    original = list(cards)
+
+    run_quiz(RandomMode(cards, rng=random.Random(42)), always(True))
+
+    assert cards == original
+
+
+# --------------------------------------------------------------------------- #
+# AdaptiveMode
+# --------------------------------------------------------------------------- #
+
+
+def test_adaptive_mode_behavior() -> None:
+    """A card missed in the first pass comes back after the first pass."""
+    q1, q2, q3 = cards = make_cards(3)
+    mode = AdaptiveMode(cards)
+
+    asked = run_quiz(mode, scripted({q2: [False]}))
+
+    first_pass, retries = asked[: len(cards)], asked[len(cards):]
+    assert first_pass == cards
+    assert q2 in retries
+    assert q1 not in retries
+    assert q3 not in retries
+
+
+def test_adaptive_mode_all_correct_repeats_nothing() -> None:
+    cards = make_cards(4)
+    mode = AdaptiveMode(cards)
+
+    asked = run_quiz(mode, always(True))
+
+    assert asked == cards
+    assert mode.next_card() is None
+
+
+@pytest.mark.parametrize("max_rounds", [1, 2, 3, 5])
+def test_adaptive_mode_always_wrong_stops_at_max_rounds(max_rounds: int) -> None:
+    cards = make_cards(3)
+    mode = AdaptiveMode(cards, max_rounds=max_rounds)
+
+    asked = run_quiz(mode, always(False))
+
+    assert Counter(asked) == {card: max_rounds for card in cards}
+    assert mode.next_card() is None
+
+
+def test_adaptive_mode_most_missed_card_comes_first() -> None:
+    """In a retry round the card with more misses is asked before the other.
+
+    Round 1: q1 wrong, q2 wrong, q3 right -> pending q1 (1 miss), q2 (1 miss).
+    Round 2: tie, deck order: q1 right, q2 wrong -> q1 (1 miss), q2 (2 misses);
+             both still pending (q1 has only one correct answer after missing).
+    Round 3: q2 must come before q1, even though q1 is first in the deck.
+    """
+    q1, q2, q3 = cards = make_cards(3)
+    mode = AdaptiveMode(cards, max_rounds=3)
+
+    asked = run_quiz(
+        mode,
+        scripted({q1: [False, True], q2: [False, False], q3: [True]}),
+    )
+
+    assert asked == [q1, q2, q3, q1, q2, q2, q1]
+
+
+@pytest.mark.parametrize("max_rounds", [0, -1])
+def test_adaptive_mode_rejects_max_rounds_below_one(max_rounds: int) -> None:
+    with pytest.raises(ValueError):
+        AdaptiveMode(make_cards(2), max_rounds=max_rounds)
+
+
+def test_adaptive_mode_duplicate_card_asked_once_per_retry_round() -> None:
+    """Equal cards share their miss count, so a retry round asks them once.
+
+    Round 1 asks the whole deck, duplicates included: q1, q1, q2 (all wrong)
+    -> q1 has 2 misses, q2 has 1. Round 2: q1 once, then q2.
+    """
+    q1, q2 = make_cards(2)
+    mode = AdaptiveMode([q1, q1, q2], max_rounds=2)
+
+    asked = run_quiz(mode, always(False))
+
+    assert asked == [q1, q1, q2, q1, q2]
+
+
+# --------------------------------------------------------------------------- #
+# Review findings (step 3, prompt D)
+# --------------------------------------------------------------------------- #
+
+
+def test_adaptive_mode_stays_finished_after_returning_none() -> None:
+    """Finding #1: once next_card() returned None, a late miss cannot revive it."""
+    cards = make_cards(3)
+    mode = AdaptiveMode(cards)
+    run_quiz(mode, always(True))
+
+    mode.record_result(cards[0], False)
+
+    assert mode.next_card() is None
+
+
+def test_random_mode_without_rng_asks_every_card_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Finding #4: the default rng works and never touches the global random."""
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the global random module must not be used")
+
+    monkeypatch.setattr(random, "shuffle", fail)
+    cards = make_cards(10)
+    state = random.getstate()
+
+    asked = run_quiz(RandomMode(cards), always(True))
+
+    assert Counter(asked) == Counter(cards)
+    assert random.getstate() == state
+
+
+def test_adaptive_mode_does_not_mutate_original_list() -> None:
+    """Finding #4: AdaptiveMode works on a copy of the deck."""
+    cards = make_cards(4)
+    original = list(cards)
+
+    run_quiz(AdaptiveMode(cards), always(False))
+
+    assert cards == original

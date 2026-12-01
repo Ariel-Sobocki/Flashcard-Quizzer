@@ -79,10 +79,19 @@ class RandomMode(QuizMode):
     def __init__(self, cards: list[Flashcard], rng: random.Random | None = None) -> None
         # Baraja una copia con el rng inyectado, nunca el módulo random global; no muta la lista original.
 class AdaptiveMode(QuizMode):
+    HITS_TO_CLEAR = 2
     def __init__(self, cards: list[Flashcard], max_rounds: int = 3) -> None
-        # Primero recorre todas las cartas; las falladas vuelven a la cola, priorizando las
-        # más falladas; corta cuando no quedan pendientes o al llegar a max_rounds. Sin loops infinitos.
+        # ValueError si max_rounds < 1. Algoritmo en "Comportamiento de AdaptiveMode", más abajo.
 ```
+
+Comportamiento de `AdaptiveMode` (resuelve el punto abierto 2):
+
+- **Ronda 1:** recorre todo el mazo en orden, incluidas las cartas repetidas.
+- **Pendientes:** una carta queda pendiente desde que se falla hasta que se acierta `HITS_TO_CLEAR` (2) veces después de ese primer fallo. Los fallos se acumulan entre rondas.
+- **Rondas siguientes:** preguntan las cartas pendientes ordenadas por fallos acumulados, de más a menos; si empatan, se respeta el orden del mazo (`sort` estable). Las cartas iguales comparten los contadores, así que en estas rondas aparecen una sola vez.
+- **Fin:** `next_card` devuelve `None` cuando no quedan pendientes o cuando ya se jugaron `max_rounds` rondas (la ronda 1 cuenta). Si el usuario siempre falla, cada carta aparece exactamente `max_rounds` veces.
+- **Complejidad:** O(max_rounds · N log N) en tiempo, por el ordenamiento de cada ronda; O(1) por cada `next_card` y cada `record_result`; O(N) en memoria. El contador de rondas tiene tope, así que no puede haber un loop infinito.
+- **Ejemplo:** mazo `[q1, q2, q3]`. En la ronda 1, q1 y q2 se fallan y q3 se acierta. En la ronda 2 salen q1 (se acierta) y q2 (se falla), en orden del mazo porque empatan. En la ronda 3 sale primero q2 (2 fallos) y después q1 (1 fallo).
 
 ### `quiz_engine.py`: Factory (paso 4)
 
@@ -171,5 +180,5 @@ def main(argv: list[str] | None = None) -> int
 ## Puntos abiertos (resolverlos en el prompt del paso indicado)
 
 1. **Paso 2: dónde se crea `FlashcardLoadError`.** Si `file_handler.py` la importara de `data_loader.py`, habría un import circular. Propuesta: `read_json_file` deja pasar las excepciones estándar (`FileNotFoundError`, `json.JSONDecodeError`, etc.) y `load_flashcards` las envuelve en `FlashcardLoadError`.
-2. **Paso 3: la prioridad en adaptive.** Si las falladas se repiten en rondas y una carta acertada sale de la cola, todas las pendientes de una ronda tienen la misma cantidad de fallos, así que "priorizar las más falladas" nunca cambia el orden. Sin embargo, el prompt A del paso 3 pide testear que "la carta más fallada aparece antes que una fallada una sola vez". Hay que definir el algoritmo para que esa prioridad tenga efecto: por ejemplo, reinsertando cada carta fallada en la cola durante la misma pasada, o manteniendo pendiente una carta fallada hasta acertarla dos veces.
+2. **Paso 3: la prioridad en adaptive. Resuelto el 2026-12-01:** una carta fallada queda pendiente hasta acertarla 2 veces (ver "Comportamiento de `AdaptiveMode`"). El planteo original era este: si las falladas se repiten en rondas y una carta acertada sale de la cola, todas las pendientes de una ronda tienen la misma cantidad de fallos, así que "priorizar las más falladas" nunca cambia el orden. Sin embargo, el prompt A del paso 3 pide testear que "la carta más fallada aparece antes que una fallada una sola vez". Hay que definir el algoritmo para que esa prioridad tenga efecto: por ejemplo, reinsertando cada carta fallada en la cola durante la misma pasada, o manteniendo pendiente una carta fallada hasta acertarla dos veces.
 3. **Paso 5: el ciclo entre `quiz_engine.py` y `stats.py`.** `on_finish(stats: SessionStats)` y `run() -> SessionStats` necesitan el tipo `SessionStats`, y `SessionStats` hereda de `QuizObserver`. Hay que usar `TYPE_CHECKING` para la anotación y definir quién crea el `SessionStats` que devuelve `run()`: el motor internamente o quien llama, que lo pasa con `attach`.

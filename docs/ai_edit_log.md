@@ -247,6 +247,76 @@ Prompt 1.3 (plan de arquitectura y modelo):
 
 ---
 
+### 2026-12-01 - Modos de quiz con el patrón Strategy (TDD + revisión)
+
+**Context:** Implementar en quiz_engine.py la ABC `QuizMode` y los modos `SequentialMode`, `RandomMode` y `AdaptiveMode`, para que el motor pueda cambiar de modo sin saber cuál está usando. Antes había que resolver el punto abierto 2 de architecture.md: con rondas simples, "priorizar las más falladas" nunca cambiaba el orden.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request:**
+
+- **Prompt A (RED):** "Vamos a trabajar con TDD. Fase RED: escribí solo los tests, todavía no escribas código de producción." Con la interfaz de architecture.md, crear tests/test_quiz_modes.py con `test_adaptive_mode_behavior` (una carta fallada vuelve a aparecer después de la primera pasada) y además: `QuizMode` no se puede instanciar; Sequential respeta el orden de 1 a N y después devuelve `None`; Random con `random.Random(42)` es determinista, entrega todas las cartas una vez y no muta la lista original; Adaptive con todas correctas no repite nada; si el usuario siempre falla, Adaptive respeta `max_rounds`; la carta más fallada aparece antes que una fallada una sola vez; lista vacía lanza `ValueError` en los tres modos (con `parametrize`). Simular las respuestas con `record_result` dentro de un loop sobre `next_card`.
+- **Prompt B (GREEN + REFACTOR):** implementar el código mínimo sin modificar tests/. Restricciones: `QuizMode` ABC con `@abstractmethod next_card` y `record_result` que no hace nada por defecto; `RandomMode` baraja una copia con el rng inyectado, nunca el módulo `random` global; `AdaptiveMode` sin loops infinitos y con una explicación previa del algoritmo y su complejidad en 3 o 4 líneas; sin `print` ni `input`; type hints, docstrings y PEP 8. Después, proponer y aplicar mejoras de legibilidad.
+- **Ciclo extra (RED + GREEN):** respondí "si implemente los 2" para que agregara tests de los dos casos que la IA había señalado como no cubiertos (`max_rounds <= 0` y cartas repetidas en el mazo), y después "si" a la fase GREEN. También le pedí pasar el algoritmo a architecture.md y al log.
+- **Prompt C (REVIEW, en una sesión nueva):** revisar quiz_engine.py con el checklist, secciones 1 (lógica y algoritmo), 4 (eficiencia del algoritmo) y 7 (testeabilidad e inyección de dependencias), con foco en bucles infinitos, la complejidad de la cola de Adaptive (`list.pop(0)` o `sorted` en cada llamada), estado compartido entre instancias (listas como argumento por defecto) y que el `rng` sea inyectable. Sin modificar archivos.
+- **Prompt D (FIX):** "Aplicá solo los hallazgos #1, #4. Rechazo el #2 porque es sobrecomplicación (checklist: 'Problemas frecuentes del código generado por IA', punto 1): el único que llama a record_result es el motor, siempre con la carta que devolvió next_card. Rechazo el #3 porque la complejidad ya es aceptable (sección 4: O(N) por ronda, con N y max_rounds chicos). Rechazo el #5 porque es estilo y random.Random siempre es verdadero (sección 2, sin impacto). Por cada hallazgo que sea un bug o un caso límite, primero agregá un test que lo reproduzca y mostrame que falla, y después corregilo. No modifiques los tests existentes. Al final corré python -m pytest, flake8 quiz_engine.py y mypy quiz_engine.py, y mostrame la salida."
+
+**AI Response:**
+
+- **Antes de escribir los tests**, la IA notó que el punto abierto 2 hacía imposible testear la prioridad y me ofreció dos algoritmos. Elegí "pendiente hasta 2 aciertos": la ronda 1 recorre todo el mazo; una carta fallada queda pendiente hasta acertarla 2 veces; cada ronda siguiente ordena las pendientes por fallos acumulados (empate = orden del mazo); corta sin pendientes o al llegar a `max_rounds`, contando la ronda 1.
+- **RED:** escribió solo tests/test_quiz_modes.py, con 10 funciones de test que dan 15 casos con `parametrize`. Un helper `run_quiz` hace el loop `next_card` → `record_result`, con un tope de 200 pasos para que un loop infinito falle en lugar de colgarse; `scripted` define la respuesta de cada carta según la vez que se pregunta. El test de prioridad fija la secuencia exacta `[q1, q2, q3, q1, q2, q2, q1]`, donde q2 (2 fallos) sale antes que q1 aunque q1 está primera en el mazo. El de `max_rounds` prueba con 1, 2, 3 y 5 que cada carta aparece exactamente `max_rounds` veces. Falló como **un solo error de colección**, `ModuleNotFoundError: No module named 'quiz_engine'`, igual que en el paso 2.
+- **GREEN:** explicó el algoritmo antes del código, con complejidad O(max_rounds · N log N) en tiempo y O(N) en memoria; no hay loop infinito porque el contador de rondas tiene tope. Implementó las cuatro clases y los 15 tests pasaron.
+- **REFACTOR:** `RandomMode` pasó a heredar de `SequentialMode` (una pasada secuencial sobre una copia barajada) y desapareció el código repetido; `next_card` de Adaptive quedó en dos líneas, con `_start_next_round()` y `_is_pending()`; `Counter` en lugar de `dict.get(c, 0)`; la constante `HITS_TO_CLEAR = 2`; docstrings con `Args:` y `Raises:`. La suite completa siguió en verde (50 tests). No corrió flake8 ni mypy porque no los encontró: usó `python3` del sistema en lugar del venv.
+- **Casos no cubiertos:** la IA señaló por su cuenta dos casos sin test: `max_rounds <= 0` (hacía solo la primera pasada) y cartas repetidas en el mazo (comparten los contadores y aparecían dos veces en la misma ronda de repaso).
+- **Ciclo extra:** agregó 3 casos de test que fallaron por la razón esperada (`DID NOT RAISE ValueError` y una secuencia con una carta de más). Después agregó un `ValueError` para `max_rounds < 1` en el constructor, y en `_start_next_round()` usó `dict.fromkeys(self._cards)` para no repetir cartas en los repasos. 53 tests en verde. Actualizó architecture.md (sección "Comportamiento de `AdaptiveMode`" y punto abierto 2 resuelto) y escribió una primera versión de esta entrada.
+- **Revisión manual (parte 1):**
+  - Con 3 cartas, fallando siempre la segunda y `max_rounds=3`: ronda 1 → Q1 ✓, Q2 ✗, Q3 ✓; ronda 2 → Q2 ✗; ronda 3 → Q2 ✗; después `None`. **Termina** después de 5 preguntas, y Q2 aparece **3 veces** (una por ronda). Lo confirmé corriendo el modo.
+  - La explicación del algoritmo coincide con el código y con architecture.md: el `sort` estable se hace una vez por ronda y no en cada llamada, y `next_card` usa `deque.popleft()` (O(1)), no `list.pop(0)`.
+  - `RandomMode` **no** usa `random.shuffle` sobre la lista original: baraja `self._cards`, la copia que hace `QuizMode.__init__`, con el `rng` inyectado. El estado del `random` global no cambia.
+- **REVIEW (prompt C):** sin bucles infinitos, sin argumentos por defecto mutables ni estado compartido entre instancias, y el `rng` es inyectable. 5 hallazgos y veredicto "necesita cambios" (menores):
+  - #1 (baja, sección 1): después de devolver `None`, un `record_result(q1, False)` tardío hacía que el siguiente `next_card` devolviera q1: el quiz "revivía".
+  - #2 (baja, sección 1): `record_result` acepta cartas que no están en el mazo, las cuenta y nunca las pregunta.
+  - #3 (baja, sección 4): `dict.fromkeys(self._cards)` se recalcula en cada ronda.
+  - #4 (media, sección 7): no hay tests de `RandomMode` sin `rng` (que no use el `random` global) ni de que `AdaptiveMode` no mute la lista.
+  - #5 (nit, sección 2): `rng or random.Random()` en lugar de `rng if rng is not None else ...`.
+  - No aplican: sección 3 (no hay E/S ni entradas del usuario), E/S y memoria de la sección 4, sección 6 (código nuevo) y la señal de alerta de concurrencia.
+- **FIX (prompt D):** agregó 3 tests al final de tests/test_quiz_modes.py, sin tocar los existentes. `test_adaptive_mode_stays_finished_after_returning_none` (#1) falló primero con `assert Flashcard(front='Q1', back='A1') is None`. Los dos del #4 (`test_random_mode_without_rng_asks_every_card_once`, que reemplaza `random.shuffle` por una función que falla y compara `random.getstate()`, y `test_adaptive_mode_does_not_mutate_original_list`) pasaron desde el principio, porque ese código ya funcionaba. Después agregó a `AdaptiveMode` una marca `_finished`: la primera vez que `next_card` devuelve `None`, la activa, y desde ahí siempre devuelve `None`.
+
+**Changes Made:**
+
+- Elegí el algoritmo de Adaptive entre las dos opciones que propuso la IA.
+- Acepté agregar tests para los dos casos que la IA encontró sin cubrir, con las reglas que propuso: `ValueError` si `max_rounds < 1`, y una carta repetida se pregunta todas las veces en la primera pasada pero una sola vez por ronda de repaso.
+- Apliqué los hallazgos #1 (con un test que lo reproduce antes de la corrección) y #4 (tests nuevos).
+- Rechacé el #2, el #3 y el #5.
+
+**Reasoning:**
+
+- **Strategy:** los tres modos son algoritmos distintos para la misma tarea (elegir la próxima carta), con la misma interfaz `next_card` / `record_result`. El motor solo conoce `QuizMode`, así que se puede agregar un modo nuevo (por ejemplo, "Repetición Espaciada") sin tocar el motor. `record_result` con una implementación vacía por defecto evita que Sequential y Random tengan que implementar algo que no usan.
+- "Pendiente hasta 2 aciertos" hace que la prioridad tenga efecto real (una carta puede seguir pendiente con menos fallos que otra) y además tiene sentido para estudiar: acertar una vez después de fallar puede ser casualidad.
+- Contar la ronda 1 dentro de `max_rounds` hace que el límite sea fácil de explicar: con el usuario fallando siempre, cada carta aparece exactamente `max_rounds` veces.
+- `max_rounds < 1` no tiene un significado razonable, así que es mejor rechazarlo que hacer en silencio lo mismo que `max_rounds=1`.
+- `Flashcard` es inmutable y se compara por valor, así que dos cartas iguales son la misma clave en los contadores; preguntarlas dos veces en un repaso no aporta nada.
+- #1, sección 1 (lógica y algoritmo): `None` significa "el quiz terminó", y tiene que seguir siendo verdad aunque llegue una llamada tarde.
+- #4, sección 7 (testeabilidad): la rama sin `rng` y la no mutación en Adaptive no tenían ningún test.
+- Rechazo del #2, "Problemas frecuentes del código generado por IA", punto 1 (sobrecomplicación): el único que llama a `record_result` es el motor, siempre con la carta que devolvió `next_card`.
+- Rechazo del #3, sección 4 (eficiencia del algoritmo): la complejidad ya es aceptable, O(N) por ronda con N y `max_rounds` chicos.
+- Rechazo del #5, sección 2 (estilo): un `random.Random` siempre es verdadero, así que el cambio no tiene impacto.
+
+**Outcome:** 56 de 56 tests en verde (`python -m pytest`), 21 de ellos en tests/test_quiz_modes.py. `flake8 quiz_engine.py` sin advertencias y `mypy quiz_engine.py`: "Success: no issues found in 1 source file". Todo corrido con el Python del venv (`.venv/bin/python -m ...`).
+
+**Lessons Learned:**
+
+- Un punto abierto en la arquitectura bloquea el TDD: sin una regla precisa no se puede escribir un test que falle o pase sin ambigüedad. Resolverlo antes de los tests evitó escribir un test que ningún algoritmo razonable podía pasar.
+- Un test con la secuencia exacta (`[q1, q2, q3, q1, q2, q2, q1]`) documenta el algoritmo mejor que varios `assert x in lista`, y elegir un caso donde la prioridad contradice el orden del mazo prueba que el orden viene de los fallos y no de la casualidad.
+- Poner un tope de pasos en el helper de los tests convierte un posible loop infinito en un fallo claro.
+- Pedirle a la IA que nombre los casos que los tests no cubren encontró dos comportamientos dudosos que pasaban todos los tests.
+- Los tests prueban el uso normal (`next_card` → `record_result` en orden), pero el hallazgo #1 apareció con una llamada fuera de ese orden. Vale la pena probar qué pasa cuando se usa la interfaz "mal".
+- No todo hallazgo de la revisión merece un cambio: rechacé tres con un motivo del checklist, y eso también queda registrado.
+- Las sesiones del paso 3 usaron `python3` del sistema y concluyeron que flake8 y mypy "no estaban instalados", cuando sí estaban en el venv. Hay que correr las herramientas con `.venv/bin/python -m` (o con el venv activado) en todos los prompts.
+- Esta vez el prompt C sí se corrió en una sesión distinta de la que escribió el código, como pide la guía.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 
