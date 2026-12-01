@@ -89,7 +89,7 @@ Comportamiento de `AdaptiveMode` (resuelve el punto abierto 2):
 - **Ronda 1:** recorre todo el mazo en orden, incluidas las cartas repetidas.
 - **Pendientes:** una carta queda pendiente desde que se falla hasta que se acierta `HITS_TO_CLEAR` (2) veces después de ese primer fallo. Los fallos se acumulan entre rondas.
 - **Rondas siguientes:** preguntan las cartas pendientes ordenadas por fallos acumulados, de más a menos; si empatan, se respeta el orden del mazo (`sort` estable). Las cartas iguales comparten los contadores, así que en estas rondas aparecen una sola vez.
-- **Fin:** `next_card` devuelve `None` cuando no quedan pendientes o cuando ya se jugaron `max_rounds` rondas (la ronda 1 cuenta). Si el usuario siempre falla, cada carta aparece exactamente `max_rounds` veces.
+- **Fin:** `next_card` devuelve `None` cuando no quedan pendientes o cuando ya se jugaron `max_rounds` rondas (la ronda 1 cuenta). Si el usuario siempre falla, cada carta aparece exactamente `max_rounds` veces. Una vez que devuelve `None`, sigue devolviendo `None` aunque después llegue un `record_result` que deje una carta pendiente.
 - **Complejidad:** O(max_rounds · N log N) en tiempo, por el ordenamiento de cada ronda; O(1) por cada `next_card` y cada `record_result`; O(N) en memoria. El contador de rondas tiene tope, así que no puede haber un loop infinito.
 - **Ejemplo:** mazo `[q1, q2, q3]`. En la ronda 1, q1 y q2 se fallan y q3 se acierta. En la ronda 2 salen q1 (se acierta) y q2 (se falla), en orden del mazo porque empatan. En la ronda 3 sale primero q2 (2 fallos) y después q1 (1 fallo).
 
