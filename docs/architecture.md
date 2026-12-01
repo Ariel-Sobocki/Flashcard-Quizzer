@@ -106,7 +106,8 @@ class QuizModeFactory:
     def available_modes(cls) -> list[str]                   # ["sequential", "random", "adaptive"]
     @classmethod
     def register(cls, name: str, mode_cls: type[QuizMode]) -> None
-        # TypeError si mode_cls no hereda de QuizMode.
+        # TypeError si mode_cls no hereda de QuizMode. Normaliza el nombre igual que create;
+        # un nombre que ya existe se reemplaza.
 ```
 
 ### `quiz_engine.py` y `stats.py`: Observer y motor (paso 5)

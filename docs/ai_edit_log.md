@@ -317,6 +317,65 @@ Prompt 1.3 (plan de arquitectura y modelo):
 
 ---
 
+### 2026-12-01 - Factory para seleccionar el modo (TDD + revisión)
+
+**Context:** Convertir el texto del flag `-m` en el `QuizMode` correcto sin una cadena de `if/elif`, y poder agregar modos nuevos (por ejemplo, "Repetición Espaciada") sin modificar la factory.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request:**
+
+- **Prompt A (RED):** "Vamos a trabajar con TDD. Fase RED: escribí solo los tests, todavía no escribas código de producción." Clase `QuizModeFactory` en quiz_engine.py con `create(name, cards, **kwargs) -> QuizMode`, `available_modes() -> list[str]` y `register(name, mode_cls) -> None`. Agregar a tests/test_quiz_modes.py el test obligatorio `test_quiz_mode_factory` (con `parametrize` sobre los tres nombres, verificando con `isinstance` y con `type(...) is`) y además: nombre inválido → `ValueError` con la lista de modos válidos; sin distinguir mayúsculas ni espacios (`' Adaptive '`); `available_modes()` devuelve los tres; `register` permite crear un modo de prueba; `register` con una clase que no hereda de `QuizMode` → `TypeError`; los `kwargs` llegan al constructor. Con un fixture que restaure el registro después de cada test que llame a `register`.
+- **Prompt B (GREEN + REFACTOR):** implementar `QuizModeFactory` con el código mínimo, sin modificar tests/. Restricciones: registro `_modes: dict[str, type[QuizMode]]`, prohibido usar `if/elif` para elegir la clase, métodos de clase o estáticos, type hints y docstrings. Después, proponer mejoras sin cambiar el comportamiento.
+- **Prompt C (REVIEW):** revisar con el checklist, secciones 8 (extensibilidad y uso adecuado de patrones) y 2 (legibilidad), con foco en sobreingeniería, "sopa de patrones" (antipatrón de patrones_de_diseno.md), estado mutable global en el registro y nombres coherentes con el resto del proyecto.
+- **Prompt D (FIX):** "Aplicá solo los hallazgos #1, #2. Rechazo el #3 porque reemplazar un modo registrado puede ser intencional (por ejemplo, para probar otra versión de random), y prohibirlo agrega una regla que nadie pidió (checklist: 'Problemas frecuentes del código generado por IA', punto 1, sobrecomplicación). Rechazo el #4 porque una clase abstracta registrada por error falla igual al primer create, con un mensaje claro (sección 8: no hace falta más código para un caso que no ocurre en la app). Por cada hallazgo que sea un bug o un caso límite, primero agregá un test que lo reproduzca y mostrame que falla, y después corregilo. No modifiques los tests existentes. Al final corré python -m pytest, flake8 quiz_engine.py y mypy quiz_engine.py, y mostrame la salida."
+
+**AI Response:**
+
+- **RED:** agregó 8 funciones de test que dan 13 casos con `parametrize`. Además del obligatorio: nombre inválido (`"turbo"` y `""`) con los tres modos en el mensaje; `" Adaptive "` y `"SEQUENTIAL"`; `available_modes()` comparado sin importar el orden; `register` con `LastFirstMode`, un modo de prueba que recorre el mazo al revés; `TypeError` con `dict` y `str`; `max_rounds=1` llega a Adaptive y `rng=random.Random(42)` llega a Random. El fixture `restore_registry` usa `monkeypatch` para darle a cada test una copia de `_modes` y devolver el original al terminar.
+  - Para que los 21 tests anteriores siguieran corriendo, la IA no agregó `QuizModeFactory` al `import` del principio del archivo: los tests nuevos la toman con `quiz_engine.QuizModeFactory` desde un fixture. Así, en lugar de un único error de colección (como en los pasos 2 y 3), cada test nuevo falló por separado: 13 casos con `AttributeError: module 'quiz_engine' has no attribute 'QuizModeFactory'` y 21 en verde.
+  - Señaló tres decisiones propias para revisar: el acceso por fixture, no fijar el orden de `available_modes()` y no testear si `register` normaliza el nombre.
+- **GREEN:** `_modes` como `ClassVar` con los tres modos; `create` normaliza con `strip().lower()` y busca en el diccionario, y el `KeyError` se convierte en `ValueError` con los modos válidos (`from None`); `available_modes()` devuelve una copia de las claves; `register` valida con `issubclass` y lanza `TypeError`. Ningún `if/elif` elige la clase. Los 69 tests pasaron en la primera corrida, sin modificar tests/.
+- **REFACTOR:** solo actualizó el docstring del módulo para mencionar Factory. No propuso más cambios porque el código ya era corto. Señaló dos comportamientos sin test: `register` no normalizaba el nombre y reemplazaba en silencio un modo existente.
+- **Revisión manual (parte 1):**
+  - Es la solución más simple: una clase con un diccionario y tres métodos de clase, sin metaclases, decoradores de registro, singletons ni `__new__` (verificado con grep). Es casi igual al `ExporterFactory` de patrones_de_diseno.md, más `register` y la normalización. No hay "sopa de patrones": la factory solo crea y los modos solo eligen cartas.
+  - Se puede agregar un modo sin tocar la factory: registré un modo `Reverse` en tiempo de ejecución, apareció en `available_modes()` y `create("REVERSE", ...)` lo construyó.
+- **REVIEW (prompt C):** 4 hallazgos y veredicto "necesita cambios" (menores):
+  - #1 (media, sección 2): los mensajes de error estaban en inglés (`Unknown quiz mode 'turbo'...`) y los de data_loader.py en español; el de `-m` le llega al usuario.
+  - #2 (media, sección 8): `register(" Spaced ", ...)` guardaba el nombre con espacios, así que `create("spaced")` no lo encontraba.
+  - #3 (baja, sección 8): `register("random", OtraClase)` reemplaza `RandomMode` sin avisar.
+  - #4 (baja, sección 8): `register` acepta la clase abstracta `QuizMode`, que falla recién en `create`.
+  - Estado mutable global: `_modes` es un diccionario de clase que `register` modifica para todo el proceso. Para un CLI de un solo hilo es aceptable y es lo que permite extender sin tocar la factory; los tests están protegidos por el fixture y `available_modes()` devuelve una copia. No lo marcó como hallazgo.
+  - Riesgo para el paso 6: si el CLI le pasa siempre `max_rounds` a `create`, `sequential` y `random` fallan con `TypeError: unexpected keyword argument 'max_rounds'`.
+- **FIX (prompt D):** agregó 3 tests al final del archivo, que fallaron primero: los dos de los mensajes en español (`Regex pattern did not match`) y el de `register(" Last_First ", ...)` (`ValueError: Unknown quiz mode 'last_first'`). Después pasó los dos mensajes al español (`Modo de quiz desconocido: 'turbo'. Modos válidos: sequential, random, adaptive.` y `max_rounds debe ser al menos 1; se recibió 0.`) y agregó `_normalize`, que usan `create` y `register`. flake8 marcó una línea de 89 caracteres y la partió en dos.
+
+**Changes Made:**
+
+- Apliqué los hallazgos #1 y #2, cada uno con un test que lo reproduce antes de la corrección.
+- Rechacé el #3 y el #4. El docstring de `register` deja documentado que un nombre existente se reemplaza.
+- Anoté para el paso 6 que el CLI tiene que pasar `max_rounds` solo al modo adaptive.
+
+**Reasoning:**
+
+- **Factory:** crea el objeto según la entrada del usuario (el flag `-m`) y encapsula esa lógica en un solo lugar. El CLI no necesita conocer las clases de los modos, y con un registro en lugar de `if/elif` un modo nuevo se agrega con `register`, sin modificar la factory (principio abierto/cerrado). Factory y Strategy están en clases separadas, así que no hay "sopa de patrones".
+- #1, sección 2 (nombres y convenciones coherentes con el proyecto): los mensajes que ve el usuario tienen que estar en el mismo idioma en toda la app.
+- #2, sección 8 (extensibilidad): `create` y `register` tienen que aplicar la misma regla al nombre; si no, un modo registrado puede quedar inalcanzable.
+- Rechazo del #3, "Problemas frecuentes del código generado por IA", punto 1 (sobrecomplicación): reemplazar un modo puede ser intencional, y prohibirlo agrega una regla que nadie pidió.
+- Rechazo del #4, sección 8: una clase abstracta registrada por error falla igual al primer `create`, con un mensaje claro; no hace falta más código para un caso que no ocurre en la app.
+
+**Outcome:** 72 de 72 tests en verde (`python -m pytest`), 37 de ellos en tests/test_quiz_modes.py. `flake8 quiz_engine.py` sin advertencias y `mypy quiz_engine.py`: "Success: no issues found in 1 source file". Todo corrido con el Python del venv.
+
+**Lessons Learned:**
+
+- Tomar la clase nueva desde un fixture, y no desde el `import` del principio, hace que en la fase RED cada test falle por separado y que los tests anteriores sigan corriendo. Es mejor que el único error de colección de los pasos 2 y 3.
+- Un fixture con `monkeypatch` sobre el registro evita que un `register` de un test contamine a los demás, sin depender del orden de los tests.
+- La IA siguió el idioma del prompt (inglés en el código) y no el de los mensajes que ya tenía el proyecto. Los mensajes al usuario conviene revisarlos contra los módulos existentes.
+- Probar a mano un caso fuera del uso normal (`register(" Spaced ", ...)`) mostró un bug que ningún test cubría.
+- Los tests nuevos fijan la frase exacta en español: si cambio la redacción, también hay que actualizarlos.
+- Esta vez el prompt C se corrió en la misma sesión que escribió el código, no en una sesión nueva como pide la guía.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 

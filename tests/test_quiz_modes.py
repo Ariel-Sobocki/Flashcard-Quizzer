@@ -22,9 +22,11 @@ Answers are simulated by calling ``record_result`` inside a loop over
 import random
 from collections import Counter
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 
+import quiz_engine
 from models import Flashcard
 from quiz_engine import AdaptiveMode, QuizMode, RandomMode, SequentialMode
 
@@ -261,3 +263,150 @@ def test_adaptive_mode_does_not_mutate_original_list() -> None:
     run_quiz(AdaptiveMode(cards), always(False))
 
     assert cards == original
+
+
+# --------------------------------------------------------------------------- #
+# QuizModeFactory (step 4)
+#
+# The factory is reached through the ``factory`` fixture (``quiz_engine.
+# QuizModeFactory``) instead of the import at the top of this file, so that
+# while it does not exist only these tests fail, each one on its own.
+# --------------------------------------------------------------------------- #
+
+BUILT_IN_MODES = ["adaptive", "random", "sequential"]
+
+
+@pytest.fixture
+def factory() -> Any:
+    """Return ``quiz_engine.QuizModeFactory``."""
+    return quiz_engine.QuizModeFactory
+
+
+@pytest.fixture
+def restore_registry(factory: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Give the test a copy of the registry; the original comes back afterwards.
+
+    ``monkeypatch`` puts the original ``_modes`` dict back when the test ends,
+    so a mode registered in one test never leaks into another.
+    """
+    monkeypatch.setattr(factory, "_modes", dict(factory._modes))
+    return factory
+
+
+class LastFirstMode(QuizMode):
+    """Test-only mode: asks the deck from the last card to the first."""
+
+    def next_card(self) -> Flashcard | None:
+        """Return the last remaining card, or ``None`` when none are left."""
+        return self._cards.pop() if self._cards else None
+
+
+@pytest.mark.parametrize(
+    ("name", "expected_cls"),
+    [
+        ("sequential", SequentialMode),
+        ("random", RandomMode),
+        ("adaptive", AdaptiveMode),
+    ],
+)
+def test_quiz_mode_factory(
+    factory: Any, name: str, expected_cls: type[QuizMode]
+) -> None:
+    """Each built-in name creates exactly its mode class."""
+    mode = factory.create(name, make_cards(3))
+
+    assert isinstance(mode, expected_cls)
+    assert type(mode) is expected_cls
+
+
+@pytest.mark.parametrize("name", ["turbo", ""])
+def test_factory_invalid_name_lists_valid_modes(factory: Any, name: str) -> None:
+    """An unknown name raises ValueError and the message names every valid mode."""
+    with pytest.raises(ValueError) as excinfo:
+        factory.create(name, make_cards(3))
+
+    for valid in BUILT_IN_MODES:
+        assert valid in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected_cls"),
+    [(" Adaptive ", AdaptiveMode), ("SEQUENTIAL", SequentialMode)],
+)
+def test_factory_ignores_case_and_surrounding_spaces(
+    factory: Any, name: str, expected_cls: type[QuizMode]
+) -> None:
+    """The name is matched without case and without surrounding spaces."""
+    assert type(factory.create(name, make_cards(3))) is expected_cls
+
+
+def test_factory_available_modes_lists_the_three_built_ins(factory: Any) -> None:
+    """available_modes() returns exactly the three built-in names."""
+    assert sorted(factory.available_modes()) == BUILT_IN_MODES
+
+
+def test_factory_register_adds_a_new_mode(restore_registry: Any) -> None:
+    """A registered mode can be created by name and shows up in the list."""
+    restore_registry.register("last_first", LastFirstMode)
+    cards = make_cards(3)
+
+    mode = restore_registry.create("last_first", cards)
+
+    assert type(mode) is LastFirstMode
+    assert run_quiz(mode, always(True)) == cards[::-1]
+    assert "last_first" in restore_registry.available_modes()
+
+
+@pytest.mark.parametrize("not_a_mode", [dict, str])
+def test_factory_register_rejects_class_not_derived_from_quiz_mode(
+    restore_registry: Any, not_a_mode: type
+) -> None:
+    """register() raises TypeError for a class that is not a QuizMode."""
+    with pytest.raises(TypeError):
+        restore_registry.register("bad", not_a_mode)
+
+
+def test_factory_passes_kwargs_to_adaptive_constructor(factory: Any) -> None:
+    """max_rounds reaches AdaptiveMode: with 1 round, no card is repeated."""
+    cards = make_cards(3)
+
+    asked = run_quiz(factory.create("adaptive", cards, max_rounds=1), always(False))
+
+    assert asked == cards
+
+
+def test_factory_passes_kwargs_to_random_constructor(factory: Any) -> None:
+    """rng reaches RandomMode: same seed, same order as building it directly."""
+    cards = make_cards(10)
+
+    from_factory = run_quiz(
+        factory.create("random", cards, rng=random.Random(42)), always(True)
+    )
+    direct = run_quiz(RandomMode(cards, rng=random.Random(42)), always(True))
+
+    assert from_factory == direct
+
+
+# --------------------------------------------------------------------------- #
+# Review findings (step 4, prompt D)
+# --------------------------------------------------------------------------- #
+
+
+def test_factory_invalid_name_message_is_in_spanish(factory: Any) -> None:
+    """Finding #1: the -m error reaches the user, in Spanish like data_loader."""
+    with pytest.raises(ValueError, match=r"^Modo de quiz desconocido: 'turbo'\. "):
+        factory.create("turbo", make_cards(3))
+
+
+def test_adaptive_mode_max_rounds_message_is_in_spanish() -> None:
+    """Finding #1: the max_rounds error is in Spanish too."""
+    with pytest.raises(ValueError, match="max_rounds debe ser al menos 1"):
+        AdaptiveMode(make_cards(2), max_rounds=0)
+
+
+def test_factory_register_normalizes_the_name(restore_registry: Any) -> None:
+    """Finding #2: register() ignores case and spaces, like create()."""
+    restore_registry.register(" Last_First ", LastFirstMode)
+
+    assert type(restore_registry.create("last_first", make_cards(3))) is LastFirstMode
+    assert "last_first" in restore_registry.available_modes()

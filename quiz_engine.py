@@ -1,13 +1,16 @@
-"""Quiz modes for the Flashcard Quizzer (Strategy pattern).
+"""Quiz modes for the Flashcard Quizzer (Strategy and Factory patterns).
 
 Each ``QuizMode`` decides which card is asked next. The engine only talks to
 the ``QuizMode`` interface, so modes can be swapped without touching it.
+``QuizModeFactory`` turns a mode name (the ``-m`` flag) into a ``QuizMode``
+through a registry, so a new mode only needs ``register``, not an ``if``.
 This module never prints or reads from the console.
 """
 
 import random
 from abc import ABC, abstractmethod
 from collections import Counter, deque
+from typing import Any, ClassVar
 
 from models import Flashcard
 
@@ -111,7 +114,9 @@ class AdaptiveMode(QuizMode):
         """
         super().__init__(cards)
         if max_rounds < 1:
-            raise ValueError(f"max_rounds must be at least 1, got {max_rounds}.")
+            raise ValueError(
+                f"max_rounds debe ser al menos 1; se recibió {max_rounds}."
+            )
         self._max_rounds = max_rounds
         self._round = 1
         self._queue: deque[Flashcard] = deque(self._cards)
@@ -165,3 +170,59 @@ class AdaptiveMode(QuizMode):
         self._queue = deque(pending)
         self._round += 1
         return True
+
+
+class QuizModeFactory:
+    """Builds a quiz mode from its name, looking the class up in a registry."""
+
+    _modes: ClassVar[dict[str, type[QuizMode]]] = {
+        "sequential": SequentialMode,
+        "random": RandomMode,
+        "adaptive": AdaptiveMode,
+    }
+
+    @classmethod
+    def create(cls, name: str, cards: list[Flashcard], **kwargs: Any) -> QuizMode:
+        """Create the mode registered as ``name``.
+
+        Args:
+            name: Mode name; case and surrounding spaces are ignored.
+            cards: The deck to quiz on.
+            **kwargs: Passed to the mode constructor (e.g. ``max_rounds``).
+
+        Raises:
+            ValueError: If no mode is registered as ``name``; the message
+                lists the valid modes.
+        """
+        try:
+            mode_cls = cls._modes[cls._normalize(name)]
+        except KeyError:
+            valid = ", ".join(cls.available_modes())
+            raise ValueError(
+                f"Modo de quiz desconocido: {name!r}. Modos válidos: {valid}."
+            ) from None
+        return mode_cls(cards, **kwargs)
+
+    @classmethod
+    def available_modes(cls) -> list[str]:
+        """Return the registered mode names, in registration order."""
+        return list(cls._modes)
+
+    @classmethod
+    def register(cls, name: str, mode_cls: type[QuizMode]) -> None:
+        """Register ``mode_cls`` under ``name``.
+
+        The name is normalized like in ``create`` (case and surrounding
+        spaces are ignored). An existing name is replaced.
+
+        Raises:
+            TypeError: If ``mode_cls`` is not a subclass of ``QuizMode``.
+        """
+        if not (isinstance(mode_cls, type) and issubclass(mode_cls, QuizMode)):
+            raise TypeError(f"{mode_cls!r} is not a QuizMode subclass.")
+        cls._modes[cls._normalize(name)] = mode_cls
+
+    @staticmethod
+    def _normalize(name: str) -> str:
+        """Return ``name`` without surrounding spaces and in lower case."""
+        return name.strip().lower()
