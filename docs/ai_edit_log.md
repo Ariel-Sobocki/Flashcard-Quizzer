@@ -185,6 +185,68 @@ Prompt 1.3 (plan de arquitectura y modelo):
 
 ---
 
+### 2026-12-01 - Capa de datos y validación (TDD + revisión)
+
+**Context:** Cargar mazos en formato lista (`glossary.json`) u objeto `{"cards": [...]}` (`python_basics.json`) y que cualquier problema con el archivo termine en un mensaje claro, nunca en un traceback.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request:**
+
+- **Prompt A (RED):** "Vamos a trabajar con TDD. Fase RED: escribí solo los tests, todavía no escribas código de producción." Con la interfaz de docs/architecture.md (`read_json_file(path: str | Path) -> Any`, `load_flashcards(path: str | Path) -> list[Flashcard]` y `FlashcardLoadError(Exception)`), crear tests/test_flashcard_loader.py con los tres tests obligatorios (`test_load_valid_flashcards_array`, `test_load_invalid_json`, `test_load_missing_required_field`) y además: formato objeto, archivo inexistente, mazo vacío, `back` que no es string, `front` vacío, raíz inválida, `{"cards": "x"}`, objeto sin `cards`, `strip()`, mensaje con la línea del error de JSON, mensaje con el índice de la carta y que no se filtre `json.JSONDecodeError`. Usar `tmp_path`, `parametrize` y un smoke test con los mazos reales, y mostrar que todos fallan por la razón esperada.
+- **Prompt B (GREEN + REFACTOR):** implementar utils/file_handler.py y data_loader.py con el código mínimo para que pasen los tests, sin modificar tests/. Restricciones: `with open(..., encoding='utf-8')` y `json.load` (nada de `eval`, `pickle` ni `yaml.load`), excepciones específicas encadenadas con `raise FlashcardLoadError(...) from err`, nada de `except:` ni `except Exception`, sin `print`, type hints, docstrings con `Raises:` y PEP 8. Después, proponer mejoras de legibilidad (por ejemplo, `_validate_card(raw, index)`).
+- **Prompt C (REVIEW):** revisar data_loader.py y utils/file_handler.py con el checklist, secciones 1 (entradas y salidas), 3 (seguridad) y 5 (manejo de excepciones), con foco en deserialización segura, path traversal, mensajes de error, cierre del archivo con `with` y el caso de un JSON de 500 MB. Sin modificar archivos.
+- **Prompt D (FIX):** "Aplicá solo los hallazgos #1, #2, #3, #5 y #7 […]. Rechazo el #4 […] y el #6 […]. Por cada hallazgo que sea un bug o un caso límite, primero agregá un test que lo reproduzca y mostrame que falla, y después corregilo. No modifiques los tests existentes." (el prompt completo, con la descripción de cada hallazgo, está en la conversación).
+
+**AI Response:**
+
+- **RED:** escribió solo tests/test_flashcard_loader.py, con 13 funciones de test que dan 28 casos con `parametrize`: los tres obligatorios, 15 casos inválidos (mazo vacío, `back` 123 o null, `front` vacío o con solo espacios, campo faltante, carta que no es objeto, raíz número, string o null, `{"cards": "x"}`, objeto sin `cards`), `strip()`, mensajes con la línea y con el índice, `read_json_file` con UTF-8 (`Ñandú`) y el smoke test de los dos mazos de data/ (10 y 8 cartas).
+  - Falló por la razón esperada, pero como **un solo error de colección**: `ModuleNotFoundError: No module named 'data_loader'`. Como el import está al principio del archivo, pytest se corta antes de correr los tests. La IA lo explicó y ofreció crear un `data_loader.py` mínimo con `NotImplementedError` para ver fallar cada caso por separado, aclarando que eso ya sería código de producción.
+  - Señaló decisiones propias para revisar: el índice de la carta empieza en 0 (la tercera carta es el índice 2), porque architecture.md no lo definía; no testeó los errores de `read_json_file`, porque dependían del punto abierto 1; y agregó por su cuenta verificaciones de `__cause__` en el JSON inválido y en el archivo inexistente, porque architecture.md pide encadenar con `from err`.
+- **GREEN:** `read_json_file` abre con `with open(path, encoding="utf-8")` y `json.load`, y no captura nada: las excepciones estándar suben y están en `Raises:`. Así resolvió el punto abierto 1 de architecture.md: `file_handler` no importa `FlashcardLoadError` y no hay import circular. `load_flashcards` captura por separado `FileNotFoundError`, `IsADirectoryError`, `PermissionError`, `UnicodeDecodeError` y `json.JSONDecodeError`, y relanza cada una con `raise FlashcardLoadError(...) from err`. Los 28 tests pasaron en la primera corrida, sin modificar tests/.
+- **REFACTOR:** dividió `load_flashcards` en `_read_deck_json` (traduce los errores de E/S y de JSON), `_extract_card_list` (acepta los dos formatos y rechaza el mazo vacío) y `_validate_card(raw, index, source)`, con un parámetro más que el ejemplo para que los mensajes sigan nombrando el archivo. Además agregó la constante `REQUIRED_FIELDS`. Para comprobar que el comportamiento no cambió, antes de refactorizar guardó el mensaje y el tipo de `__cause__` de 21 entradas (incluidos el directorio y el archivo no UTF-8, que los tests no cubrían) y después del refactor el diff dio idéntico. black, isort, flake8, mypy y bandit pasaron, y los 28 tests siguieron en verde.
+  - Informó una cobertura del 94%, con las líneas de directorio, permiso denegado y archivo no UTF-8 sin cubrir. Como no podía tocar tests/, sugirió los tres tests que faltaban (con `skipif` para root), los mismos que después fueron el hallazgo #7.
+- **Revisión manual (parte 1):** valida todas las cartas (con la tercera carta sin `back`, el error dice "índice 2"); no hay `print` ni `except Exception`; los imports son de la biblioteca estándar. Las pruebas a mano con archivo inexistente, directorio, JSON truncado, archivo binario, `../../etc/passwd` y `/etc/passwd` terminaron en `FlashcardLoadError` con mensajes claros, sin mostrar el contenido del archivo. Pero con entradas raras aparecieron tracebacks.
+- **REVIEW (prompt C):** 7 hallazgos y veredicto "necesita cambios":
+  - #1 (alta): un JSON con 100.000 niveles de anidamiento produce un `RecursionError` sin capturar.
+  - #2 (media): un número de 5000 dígitos produce un `ValueError` sin capturar.
+  - #3 (media): otros `OSError` (nombre de archivo demasiado largo, symlinks en loop) no se capturan.
+  - #4 (baja): con un FIFO el programa se cuelga.
+  - #5 (baja): un JSON de 500 MB necesitaría ~6 GB de memoria (medido: un mazo de ~45 MB llegó a un pico de 560 MB).
+  - #6 (baja): un archivo con BOM se rechaza.
+  - #7 (baja): no hay tests para directorio, falta de permiso y archivo binario (cobertura del 94%).
+- **FIX (prompt D):** agregó tests/test_flashcard_loader_edge_cases.py con 7 tests. Los 4 de #1, #2 y #3 fallaron primero con `RecursionError`, `ValueError` y `OSError` (Errno 36 y 40); los 3 del #7 pasaron, porque ese código ya funcionaba. Después agregó a `_read_deck_json` los `except` de `ValueError` (después de `JSONDecodeError`), `RecursionError` y `OSError` (después de las subclases específicas), y documentó el límite de memoria en los docstrings.
+
+**Changes Made:**
+
+- Apliqué los hallazgos #1, #2 y #3 (con un test que los reproduce antes de cada corrección), el #5 solo como documentación y el #7 (tests nuevos).
+- Rechacé el #4 y el #6.
+- No modifiqué tests/test_flashcard_loader.py: los tests nuevos van en un archivo aparte.
+
+**Reasoning:**
+
+- #1, #2 y #3, sección 5 (manejo de excepciones): el objetivo del paso es "nunca un traceback", y esas tres excepciones llegaban hasta el usuario. Además, sección 3 (stack traces filtrados): un traceback expone detalles internos.
+- #5, secciones 3 y 4 (memoria): un mazo de flashcards es chico, así que documentar el límite alcanza y no hace falta agregar código de streaming ni un límite de tamaño.
+- #7, sección 1 (testing con condiciones de borde): esas tres ramas del código no tenían ningún test.
+- Rechazo del #4, sección 3 (validación de rutas): la ruta la escribe el mismo usuario que corre el programa, no hay una frontera de privilegios que proteger, y un FIFO o un dispositivo no es una entrada realista para un mazo.
+- Rechazo del #6, sección 1 (entradas y salidas): el formato esperado es JSON en UTF-8, y el error actual ya explica el problema ("Unexpected UTF-8 BOM"). Prefiero un formato estricto y claro.
+- Seguridad, sin hallazgos: `json.load` es una deserialización segura; los mensajes muestran solo la ruta que escribió el usuario y el error de sintaxis; el archivo se cierra con `with`.
+
+**Outcome:** 35 de 35 tests en verde (`python -m pytest`), flake8 y mypy sin errores, bandit sin hallazgos. Cobertura del 100% en data_loader.py y utils/file_handler.py (antes, 94%).
+
+**Lessons Learned:**
+
+- Los tests del prompt A cubrían bien los errores típicos, pero no los raros: el anidamiento extremo, los números enormes y los `OSError` poco comunes solo aparecieron al probar a mano con entradas maliciosas. La revisión manual sigue siendo necesaria aunque los tests estén en verde.
+- El orden de los `except` importa: `JSONDecodeError` es una subclase de `ValueError`, y `FileNotFoundError` lo es de `OSError`. Si las genéricas van primero, los mensajes específicos nunca se muestran.
+- Pedir "primero el test que falla, después el arreglo" deja una prueba de que el bug existía y de que quedó resuelto.
+- En la fase RED, si el módulo todavía no existe, el import falla al recolectar los tests y pytest muestra un solo error en lugar de un fallo por test. Es la razón esperada, pero no prueba que cada test esté bien escrito. La alternativa es un esqueleto mínimo que lance `NotImplementedError`.
+- Para un REFACTOR, comparar la salida de muchas entradas antes y después del cambio (incluidos los casos sin tests) da más confianza que mirar solo los tests en verde.
+- La IA marcó por su cuenta las decisiones que tomó sin que estuvieran especificadas (por ejemplo, el índice desde 0). Conviene leerlas y confirmarlas, y pasarlas a architecture.md para que no se pierdan.
+- Medir en lugar de suponer: probar el consumo de memoria con un archivo real dio un número concreto (~12 veces el tamaño del archivo) para documentar el límite.
+- La guía pide correr el prompt C en una sesión nueva; esta vez lo corrí en la misma sesión que el prompt D.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 

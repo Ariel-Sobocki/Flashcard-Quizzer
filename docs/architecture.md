@@ -61,7 +61,7 @@ Comportamiento esperado de `load_flashcards`:
   - el mazo está vacío (`[]` o `{"cards": []}`);
   - la raíz no es una lista ni un objeto;
   - `{"cards": "x"}`, o un objeto sin la clave `cards`;
-  - a una carta le falta `front` o `back` (el mensaje menciona el índice de la carta);
+  - a una carta le falta `front` o `back` (el mensaje menciona el índice de la carta, **empezando en 0** como en Python: la tercera carta es el índice 2);
   - `front` o `back` no es un string, o está vacío o tiene solo espacios.
 - Captura excepciones específicas y las encadena con `raise FlashcardLoadError(...) from err`. Nada de `except:` desnudo ni `except Exception`. No imprime nada.
 

@@ -1,0 +1,215 @@
+"""Tests for utils/file_handler.py and data_loader.py (step 2).
+
+Behaviour under test comes from docs/architecture.md:
+
+* ``read_json_file(path)`` reads a UTF-8 file and returns the parsed JSON.
+* ``load_flashcards(path)`` accepts a list of cards or ``{"cards": [...]}``,
+  strips values, and raises ``FlashcardLoadError`` (never a low-level
+  exception) for every invalid input, chaining the original error.
+"""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from data_loader import FlashcardLoadError, load_flashcards
+from models import Flashcard
+from utils.file_handler import read_json_file
+
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+
+
+def write_deck(tmp_path: Path, content: str, name: str = "deck.json") -> Path:
+    """Write ``content`` as-is to a file inside ``tmp_path`` and return its path."""
+    path = tmp_path / name
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+# --------------------------------------------------------------------------
+# Required tests
+# --------------------------------------------------------------------------
+
+
+def test_load_valid_flashcards_array(tmp_path: Path) -> None:
+    path = write_deck(
+        tmp_path,
+        '[{"front": "API", "back": "Application Programming Interface"},'
+        ' {"front": "CPU", "back": "Central Processing Unit"}]',
+    )
+
+    cards = load_flashcards(path)
+
+    assert cards == [
+        Flashcard(front="API", back="Application Programming Interface"),
+        Flashcard(front="CPU", back="Central Processing Unit"),
+    ]
+
+
+def test_load_invalid_json(tmp_path: Path) -> None:
+    path = write_deck(tmp_path, '[{"front": "API", "back": "x"},')
+
+    with pytest.raises(FlashcardLoadError) as exc_info:
+        load_flashcards(path)
+
+    assert not isinstance(exc_info.value, json.JSONDecodeError)
+    assert isinstance(exc_info.value.__cause__, json.JSONDecodeError)
+
+
+def test_load_missing_required_field(tmp_path: Path) -> None:
+    path = write_deck(tmp_path, '[{"front": "API"}]')
+
+    with pytest.raises(FlashcardLoadError):
+        load_flashcards(path)
+
+
+# --------------------------------------------------------------------------
+# Valid inputs
+# --------------------------------------------------------------------------
+
+
+def test_load_valid_flashcards_object_format(tmp_path: Path) -> None:
+    path = write_deck(
+        tmp_path,
+        '{"cards": [{"front": "def", "back": "defines a function"},'
+        ' {"front": "len", "back": "returns the length"}]}',
+    )
+
+    cards = load_flashcards(path)
+
+    assert cards == [
+        Flashcard(front="def", back="defines a function"),
+        Flashcard(front="len", back="returns the length"),
+    ]
+
+
+def test_load_accepts_str_path(tmp_path: Path) -> None:
+    path = write_deck(tmp_path, '[{"front": "API", "back": "x"}]')
+
+    assert load_flashcards(str(path)) == [Flashcard(front="API", back="x")]
+
+
+def test_load_strips_values(tmp_path: Path) -> None:
+    path = write_deck(
+        tmp_path,
+        '[{"front": "  API\\t", "back": "\\n Application Programming Interface  "}]',
+    )
+
+    cards = load_flashcards(path)
+
+    assert cards == [Flashcard(front="API", back="Application Programming Interface")]
+
+
+# --------------------------------------------------------------------------
+# Invalid inputs
+# --------------------------------------------------------------------------
+
+
+def test_load_missing_file_raises_load_error(tmp_path: Path) -> None:
+    missing = tmp_path / "does_not_exist.json"
+
+    with pytest.raises(FlashcardLoadError) as exc_info:
+        load_flashcards(missing)
+
+    assert isinstance(exc_info.value.__cause__, FileNotFoundError)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param("[]", id="empty-array"),
+        pytest.param('{"cards": []}', id="empty-cards-object"),
+        pytest.param('[{"front": "API", "back": 123}]', id="back-not-string"),
+        pytest.param('[{"front": "API", "back": null}]', id="back-null"),
+        pytest.param('[{"front": 7, "back": "seven"}]', id="front-not-string"),
+        pytest.param('[{"front": "", "back": "x"}]', id="front-empty"),
+        pytest.param('[{"front": "   ", "back": "x"}]', id="front-only-spaces"),
+        pytest.param('[{"front": "API", "back": " \\t "}]', id="back-only-spaces"),
+        pytest.param('[{"back": "x"}]', id="missing-front"),
+        pytest.param('["API"]', id="card-not-object"),
+        pytest.param("42", id="root-number"),
+        pytest.param('"hola"', id="root-string"),
+        pytest.param("null", id="root-null"),
+        pytest.param('{"cards": "x"}', id="cards-not-list"),
+        pytest.param(
+            '{"deck": [{"front": "A", "back": "B"}]}', id="object-without-cards"
+        ),
+    ],
+)
+def test_load_invalid_deck_raises_load_error(tmp_path: Path, content: str) -> None:
+    path = write_deck(tmp_path, content)
+
+    with pytest.raises(FlashcardLoadError):
+        load_flashcards(path)
+
+
+def test_invalid_json_message_mentions_line(tmp_path: Path) -> None:
+    # The syntax error (missing comma between cards) is on line 3.
+    path = write_deck(
+        tmp_path,
+        "[\n"
+        '  {"front": "API", "back": "x"},\n'
+        '  {"front": "CPU", "back": "y"} {"front": "DNS", "back": "z"}\n'
+        "]\n",
+    )
+
+    with pytest.raises(FlashcardLoadError) as exc_info:
+        load_flashcards(path)
+
+    assert re.search(r"(?i)\b(line|l[ií]nea)\s*3\b", str(exc_info.value))
+
+
+def test_missing_field_message_mentions_card_index(tmp_path: Path) -> None:
+    # The third card (0-based index 2) has no "back".
+    path = write_deck(
+        tmp_path,
+        '[{"front": "A", "back": "a"}, {"front": "B", "back": "b"}, {"front": "C"}]',
+    )
+
+    with pytest.raises(FlashcardLoadError) as exc_info:
+        load_flashcards(path)
+
+    message = str(exc_info.value)
+    assert re.search(r"(?i)\b(index|[ií]ndice|card|carta)\s*#?\s*2\b", message)
+    assert "back" in message
+
+
+# --------------------------------------------------------------------------
+# utils/file_handler.py
+# --------------------------------------------------------------------------
+
+
+def test_read_json_file_returns_parsed_json(tmp_path: Path) -> None:
+    path = write_deck(tmp_path, '{"cards": [{"front": "Ñandú", "back": "ave"}]}')
+
+    assert read_json_file(path) == {"cards": [{"front": "Ñandú", "back": "ave"}]}
+
+
+def test_read_json_file_accepts_str_path(tmp_path: Path) -> None:
+    path = write_deck(tmp_path, "[1, 2, 3]")
+
+    assert read_json_file(str(path)) == [1, 2, 3]
+
+
+# --------------------------------------------------------------------------
+# Smoke test with the real decks
+# --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected_count", "first_front"),
+    [
+        ("glossary.json", 10, "API"),
+        ("python_basics.json", 8, "Which keyword defines a function?"),
+    ],
+)
+def test_smoke_load_real_decks(
+    filename: str, expected_count: int, first_front: str
+) -> None:
+    cards = load_flashcards(DATA_DIR / filename)
+
+    assert len(cards) == expected_count
+    assert all(isinstance(card, Flashcard) for card in cards)
+    assert cards[0].front == first_front
