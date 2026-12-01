@@ -376,6 +376,71 @@ Prompt 1.3 (plan de arquitectura y modelo):
 
 ---
 
+### 2026-12-01 - Motor del quiz, estadísticas y patrón Observer (TDD + revisión)
+
+**Context:** Que el motor corra el ciclo de preguntas sin saber nada de la consola, y que la UI y las estadísticas se enteren de cada resultado por eventos. Antes había que resolver el punto abierto 3 de architecture.md: el ciclo de imports entre quiz_engine.py y stats.py, y quién crea el `SessionStats` que devuelve `run()`.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request:**
+
+- **Prompt A (RED):** "Vamos a trabajar con TDD. Fase RED: escribí solo los tests, todavía no escribas código de producción." Interfaz: `QuizObserver(ABC)` con `on_question`, `on_answer` y `on_finish`; `QuizEngine(mode, answer_provider)` con `attach`, `run() -> SessionStats` y el método estático `check_answer`; `SessionStats(QuizObserver)` en stats.py con `total`, `correct`, `accuracy` y `missed_terms`. Crear tests/test_quiz_engine.py y tests/test_stats.py con: `check_answer` con `parametrize` (mayúsculas, espacios, respuesta vacía); un observador espía que recibe `on_question` → `on_answer` por carta y `on_finish` una sola vez; corte con `None` que igual llama a `on_finish` y cuenta solo lo respondido; `record_result` con el resultado correcto (con un modo falso); `accuracy` con 0 preguntas y con 2 de 3 (`pytest.approx`); `missed_terms` sin duplicados en adaptive, con la carta fallada y después acertada, y en orden de aparición.
+- **Prompt B (GREEN + REFACTOR):** implementar `QuizObserver` y `QuizEngine` en quiz_engine.py y `SessionStats` en stats.py con el código mínimo, sin modificar tests/. Restricciones: el motor solo conoce la interfaz `QuizObserver`; sin `print` ni `input`; el motor no captura `KeyboardInterrupt` (lo resuelve `answer_provider` en la UI devolviendo `None`); sin imports circulares (con `TYPE_CHECKING` si hace falta, explicando por qué); type hints, docstrings y PEP 8. Después, proponer mejoras sin cambiar el comportamiento.
+- **Prompt C (REVIEW):** revisar con el checklist, secciones 1 (casos límite), 5 (estado consistente después de un error) y 8 (acoplamiento y cohesión, separación de responsabilidades), con foco en división por cero, estado inconsistente al salir a mitad del quiz, dependencias del motor con la UI y si la combinación Strategy + Factory + Observer está justificada o es "sopa de patrones".
+- **Prompt D (FIX):** "Aplicá solo los hallazgos #1, #2. Del #1 aplicá solo la documentación: en los docstrings de run() y de answer_provider, aclará que si answer_provider lanza una excepción, on_finish no se llama, y que convertir Ctrl+C y Ctrl+D en None es responsabilidad de la UI (lo testeo en el paso 6). Rechazo el #3 porque un observador roto es un bug que tiene que aparecer, y taparlo deja el estado igual de inconsistente (sección 5: las excepciones se capturan en el nivel correcto, y no es el motor). Rechazo el #4 porque adjuntar dos veces el mismo observador es un error de quien llama y no ocurre en la app ('Problemas frecuentes del código generado por IA', punto 1, sobrecomplicación). Rechazo el #5 porque la estructura de módulos está fijada en architecture.md; lo reevalúo en la revisión global del paso 8 (sección 8). Por cada hallazgo que sea un bug o un caso límite, primero agregá un test que lo reproduzca y mostrame que falla, y después corregilo. No modifiques los tests existentes. Al final corré python -m pytest, flake8 quiz_engine.py stats.py y mypy quiz_engine.py stats.py, y mostrame la salida."
+
+**AI Response:**
+
+- **Antes de escribir los tests**, la IA frenó y me preguntó cómo resolver el punto abierto 3, porque los tests de `run()` dependían de eso: o el motor crea su propio `SessionStats`, o quien llama lo crea y lo pasa con `attach`. Elegí que lo cree el motor: lo registra como primer observador, `run()` lo devuelve y `on_finish` lo recibe, así que siempre hay estadísticas aunque nadie haga `attach`.
+- **RED:** escribió tests/test_quiz_engine.py (19 casos, 11 de ellos de `check_answer`) y tests/test_stats.py (7). Usó un `SpyObserver` que anota los eventos en una lista compartida con el `answer_provider`, así el test de orden verifica `on_question` → respuesta → `on_answer` por carta. Usó un `FakeMode` que guarda cada `record_result`. El test de adaptive usa `QuizEngine` y `AdaptiveMode` reales: Q2 se falla en las 3 rondas y figura una sola vez. Agregó por su cuenta tres casos que el prompt no pedía: `""` es incorrecta pero no corta (solo `None` corta), la carta donde el usuario sale no se informa al modo, y dos observadores reciben las mismas estadísticas.
+  - Los dos archivos nuevos fallaron con un error de colección cada uno: `ImportError: cannot import name 'QuizEngine'` y `ModuleNotFoundError: No module named 'stats'`. Esta vez no se podía evitar con un fixture, como en el paso 4, porque el espía tiene que heredar de `QuizObserver` al importar el archivo. Para mostrar que los 72 tests anteriores seguían en verde corrió pytest con `--continue-on-collection-errors`.
+  - En la primera corrida, test_stats.py fallaba por `QuizEngine` y no por `stats`; la IA cambió el import para que el error fuera el del módulo que falta. También corrigió dos líneas largas que marcó flake8.
+- **GREEN:** `QuizObserver` es una ABC con los tres métodos abstractos. `QuizEngine.run()` recorre las cartas con `on_question` → `answer_provider` → `check_answer` → `record_result` → `on_answer`, corta con `None` antes de corregir y llama a `on_finish` una vez al final. `check_answer` compara con `strip().lower()` y rechaza las respuestas vacías. `SessionStats` usa un `dict` como conjunto ordenado para `missed_terms` y devuelve `0.0` sin preguntas. Los 98 tests pasaron en la primera corrida.
+  - **Import circular:** `stats.py` necesita `QuizObserver` al cargarse (hereda de él), y como el motor crea el `SessionStats`, `quiz_engine.py` lo necesita al ejecutarse, no solo para las anotaciones. La IA usó `TYPE_CHECKING` para las anotaciones (mypy lo ve, Python no lo ejecuta) y un import dentro de `QuizEngine.__init__`, que corre cuando los dos módulos ya terminaron de cargarse. Comprobó que se importan bien en los dos órdenes.
+- **REFACTOR:** no aplicó cambios. Evaluó y descartó un `_notify` con `getattr` (mypy ya no verificaría las llamadas), reusar `QuizModeFactory._normalize` en `check_answer` (acoplaría el motor a la factory) y mover `QuizObserver` a otro módulo (cambia la estructura de architecture.md). Señaló dos casos sin test: `run()` dos veces y `lower()` en lugar de `casefold()`.
+- **Revisión manual (parte 1):**
+  - `grep -n "print\|input" quiz_engine.py stats.py` encontró dos líneas, pero son docstrings ("This module never prints or reads from the console"): no hay ninguna llamada a `print(` ni a `input(`.
+  - `python -c "import quiz_engine, stats"` funciona, y en el orden inverso también.
+  - Cortando en la primera pregunta: `total` 0, `correct` 0, `accuracy` 0.0, `missed_terms` vacío, eventos `on_question` y `on_finish`, y `record_result` no se llama. El estado es coherente.
+- **REVIEW (prompt C):** sin división por cero, sin dependencias de la UI y sin "sopa de patrones": cada patrón está en su propia clase y resuelve un problema distinto (qué carta sale, cómo se elige el modo, quién se entera de los eventos). 5 hallazgos, todos probados a mano, y veredicto "necesita cambios" (menores):
+  - #1 (media, sección 5): si `answer_provider` lanza una excepción (un `EOFError` o un Ctrl+C sin convertir), `on_finish` no se llama y el usuario no ve las estadísticas.
+  - #2 (baja, sección 1): `run()` llamado dos veces vuelve a llamar a `on_finish`.
+  - #3 (baja, sección 5): si un observador falla en `on_answer`, el modo y las estadísticas ya registraron la respuesta pero los demás observadores no.
+  - #4 (baja, sección 1): el mismo observador adjuntado dos veces recibe cada evento dos veces.
+  - #5 (baja, sección 8): quiz_engine.py tiene 334 líneas y cuatro responsabilidades, y necesita el import dentro de `__init__`.
+- **FIX (prompt D):** agregó `test_run_twice_raises_and_does_not_finish_again`, que falló primero con `DID NOT RAISE RuntimeError`. Después agregó una marca `_has_run`: la segunda llamada lanza `RuntimeError("run() solo se puede llamar una vez por motor.")`. Para el #1 solo cambió los docstrings de `run()` y de `answer_provider`.
+
+**Changes Made:**
+
+- Elegí que el motor cree su propio `SessionStats` (punto abierto 3).
+- Apliqué el hallazgo #2 con un test que lo reproduce antes de la corrección, y el #1 solo como documentación.
+- Rechacé el #3, el #4 y el #5.
+- Dejé para el paso 6 el test de que la UI convierte Ctrl+C y Ctrl+D en `None`.
+
+**Reasoning:**
+
+- **Observer:** desacopla el motor de la UI y de las estadísticas. El motor solo avisa los eventos; no sabe si alguien los muestra en pantalla o los cuenta. Por eso se puede testear con un observador espía y un `answer_provider` falso, sin capturar `stdout` ni simular el teclado. Además, agregar otra salida (por ejemplo, guardar el historial) es agregar un observador, sin tocar el motor.
+- **El motor crea las estadísticas:** así `run()` siempre devuelve algo coherente, y la UI no tiene que acordarse de adjuntar un `SessionStats` antes de correr el quiz.
+- **Strategy + Factory + Observer no es "sopa de patrones":** cada patrón vive en su propia clase. `QuizEngine` usa un modo como estrategia y avisa a los observadores, dos papeles del mismo ciclo de preguntas.
+- #1, sección 5 (estado consistente después de un error): con el contrato documentado, el paso 6 sabe qué tiene que garantizar la UI. Capturar las excepciones en el motor iría contra la decisión de diseño.
+- #2, sección 1 (casos límite): `on_finish` tiene que llegar una sola vez por quiz, y repetir `run()` lo rompía.
+- Rechazo del #3, sección 5 (las excepciones se capturan en el nivel correcto): un observador roto es un bug que tiene que aparecer, y taparlo deja el estado igual de inconsistente.
+- Rechazo del #4, "Problemas frecuentes del código generado por IA", punto 1 (sobrecomplicación): adjuntar dos veces el mismo observador es un error de quien llama y no ocurre en la app.
+- Rechazo del #5, sección 8: la estructura de módulos está fijada en architecture.md. Lo reevalúo en la revisión global del paso 8.
+
+**Outcome:** 99 de 99 tests en verde (`python -m pytest`), 20 en tests/test_quiz_engine.py y 7 en tests/test_stats.py. `flake8 quiz_engine.py stats.py` sin advertencias y `mypy quiz_engine.py stats.py`: "Success: no issues found in 2 source files". Todo corrido con el Python del venv.
+
+**Lessons Learned:**
+
+- Cuando la IA se detuvo a preguntar por el punto abierto 3 antes de escribir los tests, evitó tests que fijaran una decisión que no había tomado yo.
+- `TYPE_CHECKING` resuelve el ciclo solo para las anotaciones. Si un módulo necesita la clase del otro mientras el programa corre, hace falta un import diferido o mover la interfaz a otro módulo.
+- Un error de colección por archivo frena toda la suite. `--continue-on-collection-errors` permite comprobar en la fase RED que los tests anteriores siguen en verde.
+- El grep de la revisión dio falsos positivos por los docstrings: hay que leer cada coincidencia, o buscar `print(` e `input(`.
+- La revisión tiene que pensar en las excepciones, no solo en `None`: el contrato "Ctrl+C igual muestra las estadísticas" depende de que la UI convierta la excepción, y eso quedó documentado para el paso 6.
+- Otra vez el prompt C se corrió en la misma sesión que escribió el código, no en una sesión nueva como pide la guía.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 

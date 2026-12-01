@@ -1,18 +1,26 @@
-"""Quiz modes for the Flashcard Quizzer (Strategy and Factory patterns).
+"""Quiz modes and engine for the Flashcard Quizzer.
 
-Each ``QuizMode`` decides which card is asked next. The engine only talks to
-the ``QuizMode`` interface, so modes can be swapped without touching it.
-``QuizModeFactory`` turns a mode name (the ``-m`` flag) into a ``QuizMode``
-through a registry, so a new mode only needs ``register``, not an ``if``.
-This module never prints or reads from the console.
+Each ``QuizMode`` decides which card is asked next (Strategy). The engine only
+talks to the ``QuizMode`` interface, so modes can be swapped without touching
+it. ``QuizModeFactory`` turns a mode name (the ``-m`` flag) into a
+``QuizMode`` through a registry, so a new mode only needs ``register``, not an
+``if`` (Factory). ``QuizEngine`` runs the questions and reports every event
+to its ``QuizObserver`` objects (Observer), so the UI and the statistics never
+depend on each other. This module never prints or reads from the console.
 """
 
 import random
 from abc import ABC, abstractmethod
 from collections import Counter, deque
-from typing import Any, ClassVar
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from models import Flashcard
+
+if TYPE_CHECKING:
+    # Only for the annotations: stats.py imports QuizObserver from this
+    # module, so a runtime import here would be circular.
+    from stats import SessionStats
 
 
 class QuizMode(ABC):
@@ -226,3 +234,114 @@ class QuizModeFactory:
     def _normalize(name: str) -> str:
         """Return ``name`` without surrounding spaces and in lower case."""
         return name.strip().lower()
+
+
+class QuizObserver(ABC):
+    """Observer interface: learns about every event of a quiz run."""
+
+    @abstractmethod
+    def on_question(self, card: Flashcard) -> None:
+        """Called when ``card`` is about to be asked."""
+
+    @abstractmethod
+    def on_answer(self, card: Flashcard, answer: str, correct: bool) -> None:
+        """Called after ``card`` was answered and checked.
+
+        Args:
+            card: The card that was asked.
+            answer: The user's answer, as typed.
+            correct: Whether ``answer`` matches the card.
+        """
+
+    @abstractmethod
+    def on_finish(self, stats: "SessionStats") -> None:
+        """Called once when the quiz ends, finished or stopped.
+
+        Args:
+            stats: The statistics of the whole run.
+        """
+
+
+class QuizEngine:
+    """Runs a quiz: asks the cards that ``mode`` picks and notifies observers.
+
+    The engine knows nothing about the console. Answers come from
+    ``answer_provider``, and everything that happens is reported to the
+    attached ``QuizObserver`` objects. The engine keeps its own
+    ``SessionStats`` as the first observer; ``run()`` returns it.
+    """
+
+    def __init__(
+        self,
+        mode: QuizMode,
+        answer_provider: Callable[[Flashcard], str | None],
+    ) -> None:
+        """Prepare a run of ``mode``.
+
+        Args:
+            mode: Strategy that picks each card and learns from the results.
+            answer_provider: Returns the user's answer for a card, or
+                ``None`` to stop the quiz. Turning Ctrl+C and Ctrl+D into
+                ``None`` is the UI's job: the engine does not catch
+                ``KeyboardInterrupt`` nor any other exception, so if the
+                provider raises, ``on_finish`` is not called.
+        """
+        # Imported here and not at the top: stats.py needs QuizObserver from
+        # this module while it loads, so a top-level import would be circular.
+        from stats import SessionStats
+
+        self._mode = mode
+        self._answer_provider = answer_provider
+        self._stats = SessionStats()
+        self._observers: list[QuizObserver] = [self._stats]
+        self._has_run = False
+
+    def attach(self, observer: QuizObserver) -> None:
+        """Add ``observer``; it is notified after the ones already attached."""
+        self._observers.append(observer)
+
+    def run(self) -> "SessionStats":
+        """Ask cards until the mode ends or the provider returns ``None``.
+
+        For each card: ``on_question``, then ``answer_provider``, then
+        ``check_answer``, ``mode.record_result`` and ``on_answer``. The card
+        where the user stops is not checked nor recorded. ``on_finish`` is
+        called exactly once at the end, in both cases.
+
+        Exceptions are not caught: if ``answer_provider`` (or an observer)
+        raises, the exception propagates and ``on_finish`` is not called.
+        That is why the UI's provider must turn Ctrl+C and Ctrl+D into
+        ``None`` instead of letting them escape.
+
+        Returns:
+            The statistics of this run.
+
+        Raises:
+            RuntimeError: If ``run()`` was already called on this engine.
+        """
+        if self._has_run:
+            raise RuntimeError("run() solo se puede llamar una vez por motor.")
+        self._has_run = True
+        while (card := self._mode.next_card()) is not None:
+            for observer in self._observers:
+                observer.on_question(card)
+            answer = self._answer_provider(card)
+            if answer is None:
+                break
+            correct = self.check_answer(card, answer)
+            self._mode.record_result(card, correct)
+            for observer in self._observers:
+                observer.on_answer(card, answer, correct)
+        for observer in self._observers:
+            observer.on_finish(self._stats)
+        return self._stats
+
+    @staticmethod
+    def check_answer(card: Flashcard, answer: str) -> bool:
+        """Whether ``answer`` matches ``card.back``.
+
+        Case and surrounding whitespace are ignored on both sides. An empty
+        (or blank) answer is always wrong.
+        """
+        given = answer.strip().lower()
+        return bool(given) and given == card.back.strip().lower()

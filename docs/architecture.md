@@ -127,6 +127,9 @@ class QuizEngine:
         # Por carta: on_question -> answer_provider -> check_answer -> mode.record_result -> on_answer.
         # Si answer_provider devuelve None, corta; on_finish se llama una sola vez al final, en los dos casos.
         # No captura KeyboardInterrupt: eso lo resuelve answer_provider, en la UI, devolviendo None.
+        # No captura ninguna excepción: si answer_provider u otro observador lanza, on_finish no se llama.
+        # El motor crea su propio SessionStats (primer observador); run() lo devuelve y on_finish lo recibe.
+        # RuntimeError si run() se llama dos veces en el mismo motor.
     @staticmethod
     def check_answer(card: Flashcard, answer: str) -> bool
         # Sin distinguir mayúsculas y con strip() en los dos lados; una respuesta vacía es incorrecta.
@@ -182,4 +185,4 @@ def main(argv: list[str] | None = None) -> int
 
 1. **Paso 2: dónde se crea `FlashcardLoadError`.** Si `file_handler.py` la importara de `data_loader.py`, habría un import circular. Propuesta: `read_json_file` deja pasar las excepciones estándar (`FileNotFoundError`, `json.JSONDecodeError`, etc.) y `load_flashcards` las envuelve en `FlashcardLoadError`.
 2. **Paso 3: la prioridad en adaptive. Resuelto el 2026-12-01:** una carta fallada queda pendiente hasta acertarla 2 veces (ver "Comportamiento de `AdaptiveMode`"). El planteo original era este: si las falladas se repiten en rondas y una carta acertada sale de la cola, todas las pendientes de una ronda tienen la misma cantidad de fallos, así que "priorizar las más falladas" nunca cambia el orden. Sin embargo, el prompt A del paso 3 pide testear que "la carta más fallada aparece antes que una fallada una sola vez". Hay que definir el algoritmo para que esa prioridad tenga efecto: por ejemplo, reinsertando cada carta fallada en la cola durante la misma pasada, o manteniendo pendiente una carta fallada hasta acertarla dos veces.
-3. **Paso 5: el ciclo entre `quiz_engine.py` y `stats.py`.** `on_finish(stats: SessionStats)` y `run() -> SessionStats` necesitan el tipo `SessionStats`, y `SessionStats` hereda de `QuizObserver`. Hay que usar `TYPE_CHECKING` para la anotación y definir quién crea el `SessionStats` que devuelve `run()`: el motor internamente o quien llama, que lo pasa con `attach`.
+3. **Paso 5: el ciclo entre `quiz_engine.py` y `stats.py`. Resuelto el 2026-12-01:** el motor crea su propio `SessionStats` en `__init__`, lo registra como primer observador y lo devuelve en `run()`, así que siempre hay estadísticas aunque nadie haga `attach`. Como el motor necesita la clase al ejecutarse, `quiz_engine.py` la importa dentro de `QuizEngine.__init__` (cuando los dos módulos ya están cargados) y usa `TYPE_CHECKING` solo para las anotaciones. El planteo original era este: `on_finish(stats: SessionStats)` y `run() -> SessionStats` necesitan el tipo `SessionStats`, y `SessionStats` hereda de `QuizObserver`. Hay que usar `TYPE_CHECKING` para la anotación y definir quién crea el `SessionStats` que devuelve `run()`: el motor internamente o quien llama, que lo pasa con `attach`.
