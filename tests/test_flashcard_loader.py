@@ -179,6 +179,41 @@ def test_missing_field_message_mentions_card_index(tmp_path: Path) -> None:
     assert "back" in message
 
 
+@pytest.mark.parametrize(
+    ("card", "field"),
+    [
+        pytest.param({"front": "Hola\x1b[2J", "back": "x"}, "front", id="csi-clear"),
+        pytest.param(
+            {"front": "A", "back": "\x1b]0;titulo\x07"}, "back", id="osc-title"
+        ),
+        pytest.param({"front": "A\x9b2J", "back": "x"}, "front", id="c1-csi"),
+        pytest.param({"front": "A", "back": "x\x7f"}, "back", id="delete"),
+        pytest.param({"front": "A\rB", "back": "x"}, "front", id="carriage-return"),
+    ],
+)
+def test_control_characters_are_rejected(
+    tmp_path: Path, card: dict[str, str], field: str
+) -> None:
+    """Global finding #3: a deck cannot send terminal control sequences."""
+    path = write_deck(tmp_path, json.dumps([{"front": "OK", "back": "ok"}, card]))
+
+    with pytest.raises(FlashcardLoadError) as exc_info:
+        load_flashcards(path)
+
+    message = str(exc_info.value)
+    assert "índice 1" in message
+    assert f'"{field}"' in message
+    assert "caracteres de control" in message
+
+
+def test_newline_and_tab_inside_a_card_are_allowed(tmp_path: Path) -> None:
+    """Global finding #3: only the harmful control characters are rejected."""
+    card = {"front": "línea 1\nlínea 2", "back": "a\tb"}
+    path = write_deck(tmp_path, json.dumps([card]))
+
+    assert load_flashcards(path) == [Flashcard(front=card["front"], back=card["back"])]
+
+
 # --------------------------------------------------------------------------
 # utils/file_handler.py
 # --------------------------------------------------------------------------

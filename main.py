@@ -7,6 +7,7 @@ Usage::
 
 import argparse
 import sys
+import textwrap
 
 from data_loader import FlashcardLoadError, load_flashcards
 from quiz_engine import QuizEngine, QuizModeFactory
@@ -15,27 +16,41 @@ from ui import ConsoleUI, prompt_answer, render_summary
 # Conventional exit code for a program stopped with Ctrl+C (128 + SIGINT).
 EXIT_INTERRUPTED = 130
 
-EPILOG = """\
-modos:
-  sequential  pregunta cada tarjeta una vez, en el orden del mazo
-  random      pregunta cada tarjeta una vez, en orden aleatorio
-  adaptive    repite las tarjetas falladas, primero las más falladas
-              (hasta 3 rondas)
-
+HOW_TO_QUIT = """\
 Durante el quiz, escribí 'exit' o apretá Ctrl+C (o Ctrl+D) para terminar:
 igual se muestran las estadísticas de lo respondido."""
 
+# Width of the --help text, like argparse's default for an 80-column terminal.
+HELP_WIDTH = 78
 
-def _normalize_mode(name: str) -> str:
-    """Ignore case and surrounding spaces in -m, like QuizModeFactory does."""
-    return name.strip().lower()
+
+def _build_epilog() -> str:
+    """List every registered mode with its description, then how to quit.
+
+    The list comes from ``QuizModeFactory``, so a mode added with
+    ``register`` shows up here without editing this file.
+    """
+    descriptions = QuizModeFactory.descriptions()
+    name_width = max(len(name) for name in descriptions)
+    indent = " " * (2 + name_width + 2)
+    lines = ["modos:"]
+    for name, description in descriptions.items():
+        lines.append(
+            textwrap.fill(
+                description,
+                width=HELP_WIDTH,
+                initial_indent=f"  {name:<{name_width}}  ",
+                subsequent_indent=indent,
+            )
+        )
+    return "\n".join(lines) + "\n\n" + HOW_TO_QUIT
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the command-line parser."""
     parser = argparse.ArgumentParser(
         description="Practicá con tarjetas de memoria (flashcards) en la terminal.",
-        epilog=EPILOG,
+        epilog=_build_epilog(),
         # Keeps the line breaks of the epilog (one line per mode).
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -48,8 +63,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-m",
         "--mode",
-        # argparse applies ``type`` before checking ``choices``.
-        type=_normalize_mode,
+        # argparse applies ``type`` before checking ``choices``; the rule is
+        # the factory's own, so -m accepts exactly what create() accepts.
+        type=QuizModeFactory.normalize_name,
         choices=QuizModeFactory.available_modes(),
         default="sequential",
         help="Modo de quiz (por defecto: %(default)s).",

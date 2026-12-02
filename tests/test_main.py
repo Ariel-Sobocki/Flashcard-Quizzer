@@ -18,6 +18,8 @@ from pathlib import Path
 import pytest
 
 from main import build_parser, main
+from models import Flashcard
+from quiz_engine import QuizMode, QuizModeFactory
 
 
 @pytest.fixture
@@ -220,3 +222,29 @@ def test_help_explains_each_mode_and_how_to_quit(
         assert re.search(rf"^\s+{mode}\s+\S", out, re.MULTILINE), mode
     assert "exit" in out
     assert "Ctrl+C" in out
+
+
+def test_help_lists_a_newly_registered_mode(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Global finding #1: a registered mode shows up in --help with no edits."""
+
+    class LastFirstMode(QuizMode):
+        description = "pregunta el mazo del final al principio"
+
+        def next_card(self) -> Flashcard | None:
+            return self._cards.pop() if self._cards else None
+
+    # A copy of the registry, so the new mode never leaks into other tests.
+    monkeypatch.setattr(QuizModeFactory, "_modes", dict(QuizModeFactory._modes))
+    QuizModeFactory.register("last_first", LastFirstMode)
+
+    with pytest.raises(SystemExit):
+        main(["--help"])
+
+    out = capsys.readouterr().out
+    assert re.search(
+        r"^\s+last_first\s+pregunta el mazo del final al principio$",
+        out,
+        re.MULTILINE,
+    )

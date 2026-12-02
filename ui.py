@@ -10,7 +10,7 @@ import os
 import sys
 
 from models import Flashcard
-from quiz_engine import QuizObserver
+from observers import QuizObserver
 from stats import SessionStats
 
 GREEN = "\033[32m"
@@ -61,6 +61,11 @@ def prompt_answer(card: Flashcard) -> str | None:
 
     This is the engine's answer provider. It turns "exit" (any case), Ctrl+C
     and Ctrl+D into ``None``, so the quiz stops and the summary is still shown.
+
+    Known limitation: "exit" always quits, so a card whose answer is "exit"
+    cannot be answered correctly. Treating it as an answer would move the
+    engine's matching rule (``QuizEngine.check_answer``) into the UI, and such
+    a card is unlikely in a deck.
 
     Returns:
         The typed text, or ``None`` if the user wants to quit.

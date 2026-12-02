@@ -154,7 +154,7 @@ def test_adaptive_mode_behavior() -> None:
 
     asked = run_quiz(mode, scripted({q2: [False]}))
 
-    first_pass, retries = asked[: len(cards)], asked[len(cards):]
+    first_pass, retries = asked[: len(cards)], asked[len(cards) :]
     assert first_pass == cards
     assert q2 in retries
     assert q1 not in retries
@@ -410,3 +410,47 @@ def test_factory_register_normalizes_the_name(restore_registry: Any) -> None:
 
     assert type(restore_registry.create("last_first", make_cards(3))) is LastFirstMode
     assert "last_first" in restore_registry.available_modes()
+
+
+# --------------------------------------------------------------------------- #
+# Step 8 global review
+# --------------------------------------------------------------------------- #
+
+
+def test_empty_deck_message_is_in_spanish() -> None:
+    """Global finding #7: error messages use the project's language."""
+    with pytest.raises(ValueError, match="al menos una tarjeta"):
+        SequentialMode([])
+
+
+def test_register_rejection_message_is_in_spanish(restore_registry: Any) -> None:
+    """Global finding #7: error messages use the project's language."""
+    with pytest.raises(TypeError, match="no es una subclase de QuizMode"):
+        restore_registry.register("bad", dict)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("adaptive", "adaptive"), (" Adaptive ", "adaptive"), ("RANDOM", "random")],
+)
+def test_factory_normalize_name_is_public(
+    factory: Any, name: str, expected: str
+) -> None:
+    """Global finding #5: the CLI reuses the factory's rule for mode names."""
+    assert factory.normalize_name(name) == expected
+
+
+@pytest.mark.parametrize("mode_cls", [SequentialMode, RandomMode, AdaptiveMode])
+def test_every_built_in_mode_has_a_description(mode_cls: type[QuizMode]) -> None:
+    """Global finding #1: --help is built from each mode's description."""
+    assert mode_cls.description.strip()
+
+
+def test_adaptive_description_uses_the_default_max_rounds() -> None:
+    """Global finding #1: the help text cannot drift from the real default."""
+    rounds = AdaptiveMode.DEFAULT_MAX_ROUNDS
+    assert f"hasta {rounds} rondas" in AdaptiveMode.description
+
+    mode = AdaptiveMode(make_cards(2))
+    asked = run_quiz(mode, always(False))
+    assert len(asked) == 2 * rounds

@@ -635,6 +635,92 @@ Con `--stats` (`python main.py -m random -f data/glossary.json --stats`, prueba 
 
 ---
 
+### 2026-12-02 - Revisión global y calidad (paso 8)
+
+**Context:** Paso 8: revisar cómo encajan los módulos entre sí, algo que no se ve revisando módulo por módulo, y dejar en cero las herramientas automáticas (Definición de hecho #3). También comprobar si agregar un modo `SpacedRepetitionMode` exige tocar algo más que un archivo nuevo y una llamada a `register`.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request:**
+
+- **Herramientas (8.1):** correr `flake8 .`, `mypy .`, `bandit -r . -x ./.venv,./tests`, `black --check . && isort --check-only .` y `python -m pytest --cov=. --cov-report=term-missing`. Después: "aplicá los tres arreglos propuestos".
+- **Prompt C global (8.2):** "Revisión global. Revisá el proyecto completo (main.py, data_loader.py, utils/file_handler.py, quiz_engine.py, stats.py, ui.py y models.py) usando checklist_revision_codigo.md, sección por sección (de la 1 a la 8), más las Señales de alerta y las Preguntas para hacerte durante la revisión. Foco especial en […] sección 6 (integración, coherencia de interfaces y dependencias) y sección 8 (modularidad, acoplamiento, cohesión y extensibilidad). Comprobá también si agregar un modo SpacedRepetitionMode exigiría tocar algo más que un archivo nuevo y una llamada a register. […] No modifiques nada. Respondé con: la tabla de hallazgos (#, sección, archivo:línea, severidad, arreglo propuesto), los ítems que no aplican con su motivo, y el veredicto." Pegué el prompt sin reemplazar el marcador `<pegá la salida de flake8, mypy y bandit>`; la IA lo notó y usó la salida de la corrida anterior.
+- **Prompt D global (8.3):** "Aplicá todos los hallazgos. Si algún arreglo cambia el comportamiento, primero agregá un test. Al final volvé a correr todas las herramientas de 8.1 y mostrame la salida completa."
+
+**AI Response:**
+
+- **Herramientas (8.1):** flake8, mypy y pytest (139 tests, 100%) en cero; fallaron tres. La IA no cambió nada y propuso un arreglo para cada una:
+  - bandit B311 en el `shuffle` de `RandomMode`: falso positivo, porque el orden de las tarjetas no es un tema de seguridad y los tests necesitan un generador con semilla. Propuso `# nosec B311` con un comentario en esa línea, en vez de desactivar B311 para todo el proyecto.
+  - black: 3 archivos con diferencias solo de formato.
+  - isort: 4 scripts del curso en `.claude/commands/`, sin extensión, que isort detecta como Python por el shebang. Propuso `[isort]` en `setup.cfg` con `profile = black` (para que isort y black no se contradigan) y `extend_skip = .claude`.
+  - Con mi OK aplicó los tres y todas las herramientas quedaron en cero.
+- **Prompt C global:** leyó los 7 módulos y el checklist, y en vez de suponer, comprobó tres hipótesis con archivos temporales fuera del proyecto:
+  - Un mazo con `\x1b]0;TITULO FALSO\x07\x1b[2J` en una carta se cargaba sin error y las secuencias llegaban tal cual a la terminal.
+  - Una carta cuya respuesta es `exit` no se podía contestar: el quiz terminaba con 0 preguntas.
+  - Un `SpacedRepetitionMode` en un archivo nuevo con `register`: sin importarlo desde `main.py`, `-m spaced` da `invalid choice`; importado, aparece en `choices` pero no en la lista de modos de `--help`.
+  - **Respuesta sobre `SpacedRepetitionMode`:** no alcanza con un archivo y `register`. Hacen falta además un import en `main.py` y editar el `EPILOG`. El motor, las estadísticas, la UI y el loader no se tocan, así que Strategy cumple. Un algoritmo como SM-2 necesitaría además una nota de calidad (no solo `correct: bool`), guardar el progreso entre sesiones y un aviso de fin de sesión para el modo; no lo propuso como hallazgo porque no está pedido.
+  - **Veredicto:** "aprobado con cambios menores". 7 hallazgos:
+
+    | # | Sección | Archivo | Severidad | Hallazgo |
+    | --- | --- | --- | --- | --- |
+    | 1 | 8 y 6 | `main.py` | Media | `EPILOG` repite a mano los modos y el "hasta 3 rondas"; un modo nuevo obliga a editar `main.py`. |
+    | 2 | 6 | `requirements.txt` | Media | 7 dependencias sin usar (sphinx, sphinx-rtd-theme, pre-commit, safety, requests, click, pydantic). Era el #12 del paso 6. |
+    | 3 | 3 | `data_loader.py` | Media | Las cartas aceptan caracteres de control: un mazo compartido puede borrar la pantalla o cambiar el título de la terminal. |
+    | 4 | 8 | `quiz_engine.py`, `stats.py` | Baja | Ciclo de imports resuelto con un import dentro de `__init__` y `TYPE_CHECKING`, porque `QuizObserver` vive en `quiz_engine.py`. |
+    | 5 | 6 y 2 | `main.py`, `quiz_engine.py` | Baja | `main._normalize_mode` copia la regla privada `QuizModeFactory._normalize`. |
+    | 6 | 1 | `ui.py` | Baja | Una carta cuya respuesta es "exit" no se puede contestar. |
+    | 7 | 2 | `quiz_engine.py` | Baja | Dos mensajes de error en inglés; el resto está en español. |
+
+  - Ítems que no aplican, con su motivo: SQL e inyección SQL (no hay base de datos), ReDoS (no hay regex en producción), datos sensibles y credenciales (no hay), archivos temporales (el programa no crea archivos), deserialización insegura (se usa `json`), path traversal (la ruta la escribe el mismo usuario local en `-f`), red, concurrencia, compatibilidad hacia atrás y opciones de configuración (no hay un requisito que las pida).
+- **Prompt D global:**
+  - **Fase roja:** escribió 16 tests antes de tocar el código. Fallaron 15 por el motivo esperado; el 16.º (que `\n` y `\t` se sigan aceptando) ya pasaba y quedó para comprobar que el #3 no rechace de más.
+  - **#1:** atributo `description` en cada modo, `QuizModeFactory.descriptions()`, `AdaptiveMode.DEFAULT_MAX_ROUNDS` y `--help` armado recorriendo el registro con `textwrap`.
+  - **#2:** `requirements.txt` con solo las 7 herramientas que se usan y un comentario que aclara que el programa solo necesita la biblioteca estándar.
+  - **#3:** `_validate_card` rechaza los caracteres de categoría Unicode `Cc` salvo `\n` y `\t`, después del `strip()`, con un `FlashcardLoadError` que nombra el índice y el campo.
+  - **#4:** nuevo `observers.py` con `QuizObserver`. `quiz_engine.py` lo reexporta (sigue funcionando `from quiz_engine import QuizObserver`) e importa `SessionStats` al principio del archivo.
+  - **#5:** `QuizModeFactory.normalize_name` pública, usada en `type=` de `-m`.
+  - **#6:** eligió la opción que había recomendado: documentar la limitación en el docstring de `prompt_answer` y en `architecture.md`. La otra opción metía en la UI la regla de comparación de respuestas, que vive en el motor.
+  - **#7:** "Un quiz necesita al menos una tarjeta." y "… no es una subclase de QuizMode.".
+  - Actualizó `docs/architecture.md`: tabla de módulos, diagrama de dependencias, firmas nuevas y una nota en el punto abierto 3.
+  - Repitió las pruebas manuales: el mazo con secuencias de escape ahora da `Error: …: en la carta en el índice 0, "front" tiene caracteres de control no permitidos` (código 1), y el modo de prueba `spaced` aparece en la lista de `--help` sin editar `main.py` más allá del import.
+  - **Corrigió lo que había dicho en la revisión sobre el #4:** había afirmado que desaparecía el `TYPE_CHECKING`, pero queda uno en `observers.py`, porque `on_finish` necesita el tipo `SessionStats` y `SessionStats` hereda de `QuizObserver`. Lo que sí desapareció es el ciclo al ejecutar: ese import solo se usa para los tipos y nunca corre.
+
+**Changes Made:**
+
+- Apliqué los tres arreglos de herramientas de 8.1 (`# nosec B311`, `black .` y `[isort]` en `setup.cfg`).
+- Apliqué los 7 hallazgos de la revisión global. Los que cambian comportamiento (#1, #3, #5 y #7) tienen tests que fallaron antes de la corrección.
+- No rechacé ningún hallazgo. En el #6 acepté documentar la limitación en lugar de cambiar el código.
+
+**Reasoning:**
+
+- **Por qué no rechacé ninguno:** los 7 eran baratos de arreglar y ninguno contradecía una decisión de diseño. A diferencia del paso 6, ninguno era un caso que no ocurre en el uso previsto: el #3 es justamente el uso previsto, porque los mazos son archivos que se comparten (en el paso 9 armo uno propio).
+- **#6, documentar y no arreglar:** que la UI tratara "exit" como respuesta cuando la carta lo es obligaría a repetir en `ui.py` la regla de `QuizEngine.check_answer` (sección 8, cohesión). La limitación es rara y se puede salir igual con Ctrl+C o Ctrl+D.
+- **B311 con `# nosec` en la línea y no en la configuración:** la excepción queda justificada donde se aplica, y bandit sigue revisando B311 en el resto del proyecto.
+- **isort con `profile = black`:** sin esa opción, las dos herramientas pueden contradecirse más adelante y dejar el chequeo de 8.1 imposible de cumplir.
+- **#4, reexportar `QuizObserver` desde `quiz_engine.py`:** mantiene la API que usan los tests y `architecture.md` (sección 6, compatibilidad hacia atrás).
+
+**Outcome:** todas las herramientas de 8.1 terminan en 0: flake8 sin advertencias, `mypy .` "Success: no issues found in 18 source files", bandit "No issues identified" (con el `# nosec B311` justificado), black e isort sin cambios y 155 de 155 tests en verde con 100% de cobertura. `--help` ahora se arma desde el registro de modos:
+
+```text
+modos:
+  sequential  pregunta cada tarjeta una vez, en el orden del mazo
+  random      pregunta cada tarjeta una vez, en orden aleatorio
+  adaptive    repite las tarjetas falladas, primero las más falladas (hasta 3
+              rondas)
+```
+
+**Lessons Learned:**
+
+- Lo que más valor tuvo de la revisión global salió de mirar los módulos juntos: el #1 (agregar un modo exigía tocar `main.py`) y el #5 (la misma regla escrita en dos módulos) no se ven revisando cada archivo por separado.
+- La pregunta de `SpacedRepetitionMode` sirvió como prueba concreta de extensibilidad. Contestarla con un modo de prueba de verdad, y no razonando, mostró dos cosas que había que tocar y que el patrón Factory solo no resolvía.
+- Pedir que la IA verifique las hipótesis antes de reportarlas evita hallazgos especulativos. El #3 y el #6 se reprodujeron antes de entrar en la tabla.
+- La IA puede equivocarse en el detalle de un arreglo que propone (el `TYPE_CHECKING` del #4). Lo importante fue que lo dijera al aplicarlo, en vez de dejar la afirmación sin corregir.
+- Pegar un prompt de plantilla sin completar los marcadores es fácil. Esta vez la IA lo notó, pero hay que revisar el prompt antes de mandarlo.
+- Las herramientas automáticas también se configuran: un `nosec` justificado y un `profile` compartido entre isort y black son parte de "dejar en cero", no trampas.
+- La guía pedía correr el prompt C global en una sesión nueva; lo corrí en la misma que escribió el código. Una sesión sin contexto previo podría haber visto cosas distintas.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 

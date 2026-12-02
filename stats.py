@@ -5,7 +5,7 @@ show the numbers.
 """
 
 from models import Flashcard
-from quiz_engine import QuizObserver
+from observers import QuizObserver
 
 
 class SessionStats(QuizObserver):

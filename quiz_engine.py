@@ -7,24 +7,42 @@ it. ``QuizModeFactory`` turns a mode name (the ``-m`` flag) into a
 ``if`` (Factory). ``QuizEngine`` runs the questions and reports every event
 to its ``QuizObserver`` objects (Observer), so the UI and the statistics never
 depend on each other. This module never prints or reads from the console.
+
+``QuizObserver`` is defined in ``observers.py`` and re-exported here, so
+``from quiz_engine import QuizObserver`` keeps working.
 """
 
 import random
 from abc import ABC, abstractmethod
 from collections import Counter, deque
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 from models import Flashcard
+from observers import QuizObserver
+from stats import SessionStats
 
-if TYPE_CHECKING:
-    # Only for the annotations: stats.py imports QuizObserver from this
-    # module, so a runtime import here would be circular.
-    from stats import SessionStats
+__all__ = [
+    "AdaptiveMode",
+    "QuizEngine",
+    "QuizMode",
+    "QuizModeFactory",
+    "QuizObserver",
+    "RandomMode",
+    "SequentialMode",
+]
 
 
 class QuizMode(ABC):
-    """Strategy interface: picks the next card and learns from each answer."""
+    """Strategy interface: picks the next card and learns from each answer.
+
+    Attributes:
+        description: One line for ``--help`` saying what the mode does, in
+            the user's language. ``main.py`` lists every registered mode
+            with it, so a new mode never needs an edit there.
+    """
+
+    description: ClassVar[str] = ""
 
     def __init__(self, cards: list[Flashcard]) -> None:
         """Store a copy of the deck, so the caller's list is never mutated.
@@ -36,7 +54,7 @@ class QuizMode(ABC):
             ValueError: If ``cards`` is empty.
         """
         if not cards:
-            raise ValueError("A quiz needs at least one card.")
+            raise ValueError("Un quiz necesita al menos una tarjeta.")
         self._cards = list(cards)
 
     @abstractmethod
@@ -54,6 +72,8 @@ class QuizMode(ABC):
 
 class SequentialMode(QuizMode):
     """Asks every card exactly once, in deck order (1 to N)."""
+
+    description = "pregunta cada tarjeta una vez, en el orden del mazo"
 
     def __init__(self, cards: list[Flashcard]) -> None:
         """Start at the first card of the deck.
@@ -79,6 +99,8 @@ class RandomMode(SequentialMode):
     It is a sequential pass over a shuffled copy of the deck.
     """
 
+    description = "pregunta cada tarjeta una vez, en orden aleatorio"
+
     def __init__(
         self, cards: list[Flashcard], rng: random.Random | None = None
     ) -> None:
@@ -94,7 +116,9 @@ class RandomMode(SequentialMode):
             ValueError: If ``cards`` is empty.
         """
         super().__init__(cards)
-        (rng or random.Random()).shuffle(self._cards)
+        # Bandit B311 does not apply: the order of the cards is not a security
+        # concern, and a seedable generator keeps the tests reproducible.
+        (rng or random.Random()).shuffle(self._cards)  # nosec B311
 
 
 class AdaptiveMode(QuizMode):
@@ -109,8 +133,15 @@ class AdaptiveMode(QuizMode):
     """
 
     HITS_TO_CLEAR = 2
+    DEFAULT_MAX_ROUNDS = 3
+    description = (
+        "repite las tarjetas falladas, primero las más falladas "
+        f"(hasta {DEFAULT_MAX_ROUNDS} rondas)"
+    )
 
-    def __init__(self, cards: list[Flashcard], max_rounds: int = 3) -> None:
+    def __init__(
+        self, cards: list[Flashcard], max_rounds: int = DEFAULT_MAX_ROUNDS
+    ) -> None:
         """Queue the whole deck for the first round.
 
         Args:
@@ -155,8 +186,7 @@ class AdaptiveMode(QuizMode):
     def _is_pending(self, card: Flashcard) -> bool:
         """Whether ``card`` was missed and is not yet cleared."""
         return (
-            self._misses[card] > 0
-            and self._hits_after_miss[card] < self.HITS_TO_CLEAR
+            self._misses[card] > 0 and self._hits_after_miss[card] < self.HITS_TO_CLEAR
         )
 
     def _start_next_round(self) -> bool:
@@ -203,7 +233,7 @@ class QuizModeFactory:
                 lists the valid modes.
         """
         try:
-            mode_cls = cls._modes[cls._normalize(name)]
+            mode_cls = cls._modes[cls.normalize_name(name)]
         except KeyError:
             valid = ", ".join(cls.available_modes())
             raise ValueError(
@@ -217,6 +247,11 @@ class QuizModeFactory:
         return list(cls._modes)
 
     @classmethod
+    def descriptions(cls) -> dict[str, str]:
+        """Return each registered name with its mode's ``description``."""
+        return {name: mode_cls.description for name, mode_cls in cls._modes.items()}
+
+    @classmethod
     def register(cls, name: str, mode_cls: type[QuizMode]) -> None:
         """Register ``mode_cls`` under ``name``.
 
@@ -227,39 +262,17 @@ class QuizModeFactory:
             TypeError: If ``mode_cls`` is not a subclass of ``QuizMode``.
         """
         if not (isinstance(mode_cls, type) and issubclass(mode_cls, QuizMode)):
-            raise TypeError(f"{mode_cls!r} is not a QuizMode subclass.")
-        cls._modes[cls._normalize(name)] = mode_cls
+            raise TypeError(f"{mode_cls!r} no es una subclase de QuizMode.")
+        cls._modes[cls.normalize_name(name)] = mode_cls
 
     @staticmethod
-    def _normalize(name: str) -> str:
-        """Return ``name`` without surrounding spaces and in lower case."""
+    def normalize_name(name: str) -> str:
+        """Return ``name`` without surrounding spaces and in lower case.
+
+        This is the rule ``create`` and ``register`` apply; ``main.py`` uses
+        it too, so ``-m`` accepts exactly the names the factory accepts.
+        """
         return name.strip().lower()
-
-
-class QuizObserver(ABC):
-    """Observer interface: learns about every event of a quiz run."""
-
-    @abstractmethod
-    def on_question(self, card: Flashcard) -> None:
-        """Called when ``card`` is about to be asked."""
-
-    @abstractmethod
-    def on_answer(self, card: Flashcard, answer: str, correct: bool) -> None:
-        """Called after ``card`` was answered and checked.
-
-        Args:
-            card: The card that was asked.
-            answer: The user's answer, as typed.
-            correct: Whether ``answer`` matches the card.
-        """
-
-    @abstractmethod
-    def on_finish(self, stats: "SessionStats") -> None:
-        """Called once when the quiz ends, finished or stopped.
-
-        Args:
-            stats: The statistics of the whole run.
-        """
 
 
 class QuizEngine:
@@ -286,10 +299,6 @@ class QuizEngine:
                 ``KeyboardInterrupt`` nor any other exception, so if the
                 provider raises, ``on_finish`` is not called.
         """
-        # Imported here and not at the top: stats.py needs QuizObserver from
-        # this module while it loads, so a top-level import would be circular.
-        from stats import SessionStats
-
         self._mode = mode
         self._answer_provider = answer_provider
         self._stats = SessionStats()
@@ -300,7 +309,7 @@ class QuizEngine:
         """Add ``observer``; it is notified after the ones already attached."""
         self._observers.append(observer)
 
-    def run(self) -> "SessionStats":
+    def run(self) -> SessionStats:
         """Ask cards until the mode ends or the provider returns ``None``.
 
         For each card: ``on_question``, then ``answer_provider``, then

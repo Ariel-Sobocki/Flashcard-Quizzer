@@ -89,8 +89,8 @@ def test_missed_terms_keep_order_of_first_miss() -> None:
 def test_missed_terms_without_duplicates_in_adaptive_mode() -> None:
     """In adaptive mode Q2 is missed in every round but is listed once."""
     cards = make_cards(3)
-    provider: Callable[[Flashcard], str | None] = (
-        lambda card: "wrong" if card.front == "Q2" else card.back
+    provider: Callable[[Flashcard], str | None] = lambda card: (
+        "wrong" if card.front == "Q2" else card.back
     )
     mode = quiz_engine.AdaptiveMode(cards, max_rounds=3)
     engine = quiz_engine.QuizEngine(mode, provider)

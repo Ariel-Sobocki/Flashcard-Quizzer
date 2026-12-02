@@ -10,6 +10,7 @@ Every failure, including low-level I/O and JSON errors, is reported as
 """
 
 import json
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,11 @@ from models import Flashcard
 from utils.file_handler import read_json_file
 
 REQUIRED_FIELDS = ("front", "back")
+
+# Control characters a card may contain: they only move the cursor within
+# the text. Any other one (ESC, BEL, CR, DEL, C1 codes such as CSI...) could
+# let a shared deck clear the screen or change the terminal's title.
+ALLOWED_CONTROL_CHARS = frozenset("\n\t")
 
 
 class FlashcardLoadError(Exception):
@@ -116,7 +122,9 @@ def _validate_card(raw: Any, index: int, source: str | Path) -> Flashcard:
 
     Raises:
         FlashcardLoadError: If the card is not an object, lacks ``front`` or
-            ``back``, or one of them is not a non-empty string.
+            ``back``, one of them is not a non-empty string, or it contains
+            a control character other than newline and tab (after
+            stripping the surrounding whitespace).
     """
     if not isinstance(raw, dict):
         raise FlashcardLoadError(
@@ -133,4 +141,17 @@ def _validate_card(raw: Any, index: int, source: str | Path) -> Flashcard:
                 f'{source}: en la carta en el índice {index}, "{field}" debe ser '
                 "un texto no vacío"
             )
+        if _has_forbidden_control_char(value.strip()):
+            raise FlashcardLoadError(
+                f'{source}: en la carta en el índice {index}, "{field}" tiene '
+                "caracteres de control no permitidos"
+            )
     return Flashcard(front=raw["front"].strip(), back=raw["back"].strip())
+
+
+def _has_forbidden_control_char(text: str) -> bool:
+    """Whether ``text`` has a control character outside ``ALLOWED_CONTROL_CHARS``."""
+    return any(
+        unicodedata.category(char) == "Cc" and char not in ALLOWED_CONTROL_CHARS
+        for char in text
+    )
