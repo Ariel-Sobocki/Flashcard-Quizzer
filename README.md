@@ -1,136 +1,136 @@
 # Flashcard Quizzer
 
-Aplicación de línea de comandos para practicar con tarjetas de memoria (flashcards). Carga un mazo desde un archivo JSON y te pregunta cada tarjeta en la terminal, en uno de tres modos:
+A command-line app for practicing with flashcards. It loads a deck from a JSON file and asks you each card in the terminal, in one of three modes:
 
-- **sequential:** cada tarjeta una vez, en el orden del mazo.
-- **random:** cada tarjeta una vez, en orden aleatorio.
-- **adaptive:** repite las tarjetas que fallaste, primero las más falladas.
+- **sequential:** every card once, in deck order.
+- **random:** every card once, in random order.
+- **adaptive:** repeats the cards you missed, most missed first.
 
-Cada respuesta recibe un aviso en verde (acierto) o en rojo (fallo, con la respuesta correcta). Al terminar, siempre se muestra un resumen con el total de preguntas, el porcentaje de precisión y los términos que fallaste.
+Each answer gets feedback in green (correct) or red (incorrect, with the right answer). At the end, a summary always shows the total number of questions, the accuracy percentage and the terms you missed.
 
-## Requisitos
+## Requirements
 
-- Python 3.10 o superior.
-- El programa usa solo la biblioteca estándar de Python. `requirements.txt` instala las herramientas de desarrollo: pytest, pytest-cov, black, flake8, isort, mypy y bandit.
+- Python 3.10 or later.
+- The program uses only the Python standard library. `requirements.txt` installs the development tools: pytest, pytest-cov, black, flake8, isort, mypy and bandit.
 
-## Instalación
+## Installation
 
 ```bash
 git clone https://github.com/Ariel-Sobocki/Flashcard-Quizzer.git
 cd Flashcard-Quizzer
 python3 -m venv .venv
-source .venv/bin/activate        # En Windows: .venv\Scripts\activate
+source .venv/bin/activate        # On Windows: .venv\Scripts\activate
 python -m pip install -r requirements.txt
 ```
 
-Con el entorno virtual activado, `python` apunta al Python del entorno. Todos los comandos de este README suponen que el entorno está activado y que estás en la carpeta del repositorio.
+With the virtual environment active, `python` points to the environment's Python. Every command in this README assumes the environment is active and that you are in the repository folder.
 
-## Uso
+## Usage
 
 ```text
-python main.py -f ARCHIVO [-m {sequential,random,adaptive}] [--stats]
+python main.py -f FILE [-m {sequential,random,adaptive}] [--stats]
 ```
 
-| Opción | Qué hace |
+| Option | What it does |
 | --- | --- |
-| `-f ARCHIVO`, `--file ARCHIVO` | Archivo JSON con el mazo. Es obligatorio. |
-| `-m MODO`, `--mode MODO` | `sequential` (por defecto), `random` o `adaptive`. No distingue mayúsculas: `-m Adaptive` también funciona. |
-| `--stats` | Muestra la tabla de estadísticas detallada en lugar del resumen compacto. |
-| `-h`, `--help` | Muestra la ayuda, con una línea por modo. |
+| `-f FILE`, `--file FILE` | JSON file with the deck. Required. |
+| `-m MODE`, `--mode MODE` | `sequential` (default), `random` or `adaptive`. Case-insensitive: `-m Adaptive` also works. |
+| `--stats` | Shows the detailed statistics table instead of the compact summary. |
+| `-h`, `--help` | Shows the help, with one line per mode. |
 
-### Ejemplos
+### Examples
 
 ```bash
-# Modo sequential (por defecto): todas las tarjetas, en orden
+# Sequential mode (default): every card, in order
 python main.py -f data/glossary.json
 python main.py --mode sequential --file data/glossary.json
 
-# Modo random: todas las tarjetas, en orden aleatorio
+# Random mode: every card, in random order
 python main.py -m random -f data/server_acronyms.json
 
-# Modo adaptive: repite las falladas
+# Adaptive mode: repeats the missed cards
 python main.py -m adaptive -f data/python_basics.json
 
-# Cualquier modo con la tabla detallada al final
+# Any mode with the detailed table at the end
 python main.py -m adaptive -f data/python_basics.json --stats
 
-# Ayuda
+# Help
 python main.py --help
 ```
 
-Así se ve una partida. En la terminal, "¡Correcto!" sale en verde y los fallos en rojo:
+This is what a game looks like. In the terminal, "Correct!" is green and misses are red:
 
 ```text
 $ python main.py -f data/server_acronyms.json
 
 SLA
-Tu respuesta ('exit' para salir): service level agreement
-¡Correcto!
+Your answer ('exit' to quit): service level agreement
+Correct!
 
 LB
-Tu respuesta ('exit' para salir): Load Balancing
-Incorrecto. La respuesta era: Load Balancer
+Your answer ('exit' to quit): Load Balancing
+Incorrect. The answer was: Load Balancer
 ```
 
-- **Respuestas:** no distinguen mayúsculas ni espacios al principio o al final. Una respuesta vacía cuenta como incorrecta.
-- **Salir antes de terminar:** escribí `exit`, o apretá Ctrl+C o Ctrl+D. Igual se muestra el resumen de lo que respondiste. Por eso una tarjeta cuya respuesta sea `exit` no se puede contestar bien.
-- **Colores:** se desactivan cuando la salida no es una terminal (por ejemplo, con `| cat` o al redirigir a un archivo) o cuando existe la variable de entorno `NO_COLOR`.
+- **Answers:** case and leading or trailing spaces are ignored. An empty answer counts as incorrect.
+- **Quitting early:** type `exit`, or press Ctrl+C or Ctrl+D. The summary of what you answered is still shown. For that reason, a card whose answer is `exit` cannot be answered correctly.
+- **Colors:** turned off when the output is not a terminal (for example, with `| cat` or when redirecting to a file) or when the `NO_COLOR` environment variable is set.
 
-### El modo adaptive
+### Adaptive mode
 
-1. La primera ronda pregunta todo el mazo en orden.
-2. Una tarjeta que fallás queda pendiente hasta que la acertás 2 veces.
-3. Cada ronda siguiente pregunta solo las pendientes, primero las que fallaste más veces. Si empatan, van en el orden del mazo.
-4. El quiz termina cuando no quedan pendientes o después de 3 rondas, contando la primera.
+1. The first round asks the whole deck in order.
+2. A card you miss stays pending until you answer it correctly 2 times.
+3. Each following round asks only the pending cards, the most missed first. Ties keep deck order.
+4. The quiz ends when no cards are pending or after 3 rounds, counting the first one.
 
-### Códigos de salida
+### Exit codes
 
-| Código | Cuándo |
+| Code | When |
 | --- | --- |
-| 0 | El quiz terminó, también si saliste con `exit`, Ctrl+C o Ctrl+D al responder. |
-| 1 | No se pudo cargar el mazo. Se imprime `Error: <motivo>` en stderr, sin traceback. |
-| 2 | Argumentos inválidos (por ejemplo, falta `-f` o el modo no existe). |
-| 130 | Ctrl+C en otro momento, por ejemplo mientras carga un mazo grande. Se imprime `Cancelado.` |
+| 0 | The quiz finished, including when you quit with `exit`, Ctrl+C or Ctrl+D while answering. |
+| 1 | The deck could not be loaded. `Error: <reason>` is printed to stderr, without a traceback. |
+| 2 | Invalid arguments (for example, `-f` is missing or the mode does not exist). |
+| 130 | Ctrl+C at any other moment, for example while a large deck is loading. `Cancelled.` is printed. |
 
-## Estadísticas
+## Statistics
 
-Al terminar, el programa siempre muestra un resumen compacto, en una línea, con el total de preguntas, el porcentaje de precisión y los términos omitidos (los que fallaste al menos una vez):
+At the end, the program always shows a one-line compact summary with the total number of questions, the accuracy percentage and the missed terms (the ones you got wrong at least once):
 
 ```text
 $ python main.py -f data/glossary.json
 ...
-Resumen: 10 preguntas · 80.0% de precisión · Omitidos: DNS, TLS
+Summary: 10 questions · 80.0% accuracy · Missed: DNS, TLS
 ```
 
-Con `--stats`, el resumen se reemplaza por una tabla detallada que además muestra las respuestas correctas e incorrectas:
+With `--stats`, the summary is replaced by a detailed table that also shows the correct and incorrect answers:
 
 ```text
 $ python main.py -f data/glossary.json --stats
 ...
-┌────────────────────┬───────┐
-│ Total de preguntas │ 10    │
-│ Correctas          │ 8     │
-│ Incorrectas        │ 2     │
-│ Precisión          │ 80.0% │
-├────────────────────┴───────┤
-│ Omitidos: DNS, TLS         │
-└────────────────────────────┘
+┌───────────────────┬───────┐
+│ Total questions   │ 10    │
+│ Correct answers   │ 8     │
+│ Incorrect answers │ 2     │
+│ Accuracy          │ 80.0% │
+├───────────────────┴───────┤
+│ Missed: DNS, TLS          │
+└───────────────────────────┘
 ```
 
-Si no fallaste ninguna, dice `Omitidos: ninguno`.
+If you missed none, it says `Missed: none`.
 
-**Por qué el resumen sale siempre y `--stats` solo lo amplía.** La especificación pide que al final de cada quiz se muestren el total, el porcentaje de precisión y los términos omitidos, y por otro lado pide un flag `--stats` sin decir qué hace. Si las estadísticas salieran solo con `--stats`, el comando básico (`python main.py -m adaptive -f data/python_basics.json`) no mostraría lo que la especificación exige. Si salieran siempre igual, el flag no tendría función. Por eso:
+**Why the summary is always shown and `--stats` only expands it.** The specification asks that every quiz end with the total, the accuracy percentage and the missed terms, and separately asks for a `--stats` flag without saying what it does. If the statistics appeared only with `--stats`, the basic command (`python main.py -m adaptive -f data/python_basics.json`) would not show what the specification requires. If they always appeared the same way, the flag would do nothing. So:
 
-- el resumen con los tres datos obligatorios sale siempre, sin depender del flag;
-- `--stats` tiene una función real: la vista detallada;
-- se sigue la convención de los CLI: salida breve por defecto y un flag para el detalle, como `-v`;
-- las dos vistas salen del mismo objeto `SessionStats`, y `render_summary(stats, detailed)` solo cambia el formato, así que no se duplica ningún cálculo.
+- the summary with the three required figures is always shown, regardless of the flag;
+- `--stats` has a real job: the detailed view;
+- it follows the CLI convention of short output by default and a flag for detail, like `-v`;
+- both views come from the same `SessionStats` object, and `render_summary(stats, detailed)` only changes the format, so no calculation is duplicated.
 
-## Formato de los mazos
+## Deck format
 
-Un mazo es un archivo JSON en UTF-8. Se aceptan dos formatos.
+A deck is a UTF-8 JSON file. Two layouts are accepted.
 
-**Lista de tarjetas** (como `data/glossary.json`):
+**A list of cards** (like `data/glossary.json`):
 
 ```json
 [
@@ -139,7 +139,7 @@ Un mazo es un archivo JSON en UTF-8. Se aceptan dos formatos.
 ]
 ```
 
-**Objeto con la clave `cards`** (como `data/python_basics.json` y `data/server_acronyms.json`):
+**An object with a `cards` key** (like `data/python_basics.json` and `data/server_acronyms.json`):
 
 ```json
 {
@@ -150,40 +150,40 @@ Un mazo es un archivo JSON en UTF-8. Se aceptan dos formatos.
 }
 ```
 
-`front` es lo que se pregunta y `back` es la respuesta esperada. A los dos valores se les quitan los espacios del principio y del final. El programa rechaza el mazo con un mensaje claro, sin traceback, en estos casos:
+`front` is what is asked and `back` is the expected answer. Leading and trailing spaces are stripped from both. The program rejects the deck with a clear message, without a traceback, when:
 
-- el archivo no existe, no se puede leer o no es UTF-8 válido;
-- el JSON está mal formado (el mensaje dice la línea y la columna);
-- el mazo está vacío (`[]` o `{"cards": []}`), o la raíz no es una lista ni un objeto con `cards`;
-- una tarjeta no es un objeto, o le falta `front` o `back` (el mensaje dice el índice de la tarjeta, empezando en 0);
-- `front` o `back` no es texto, está vacío o tiene solo espacios;
-- `front` o `back` tiene caracteres de control distintos de salto de línea y tabulación. Así, un mazo que alguien te comparte no puede mandar secuencias a la terminal, como borrar la pantalla o cambiar el título de la ventana.
-- `back` tiene un salto de línea (en `front` sí se permite): la respuesta se escribe en una sola línea, así que esa tarjeta nunca se podría acertar.
+- the file does not exist, cannot be read or is not valid UTF-8;
+- the JSON is malformed (the message gives the line and column);
+- the deck is empty (`[]` or `{"cards": []}`), or the root is neither a list nor an object with `cards`;
+- a card is not an object, or is missing `front` or `back` (the message gives the card's index, starting at 0);
+- `front` or `back` is not text, is empty or has only spaces;
+- `front` or `back` contains control characters other than newline and tab. This way, a deck someone shares with you cannot send sequences to the terminal, such as clearing the screen or changing the window title;
+- `back` contains a line break (allowed in `front`): the answer is typed on a single line, so that card could never be answered correctly.
 
-### Mazos incluidos
+### Included decks
 
-| Archivo | Formato | Tarjetas |
+| File | Layout | Cards |
 | --- | --- | --- |
-| `data/glossary.json` | Lista | 10 siglas generales de informática (API, DNS, TLS...) |
-| `data/python_basics.json` | Objeto | 8 preguntas básicas de Python |
-| `data/server_acronyms.json` | Objeto | 15 siglas de infraestructura de servidores (SLA, K8s, CI/CD, IaC...) |
+| `data/glossary.json` | List | 10 general computing acronyms (API, DNS, TLS...) |
+| `data/python_basics.json` | Object | 8 basic Python questions |
+| `data/server_acronyms.json` | Object | 15 server infrastructure acronyms (SLA, K8s, CI/CD, IaC...) |
 
-## Tests y cobertura
+## Tests and coverage
 
 ```bash
-# Todos los tests
+# All tests
 python -m pytest
 
-# Cobertura en la terminal y en HTML (se genera htmlcov/index.html)
+# Coverage in the terminal and as HTML (generates htmlcov/index.html)
 python -m pytest --cov=. --cov-report=term-missing --cov-report=html
 
-# Cobertura de ramas además de líneas
+# Branch coverage as well as line coverage
 python -m pytest --cov=. --cov-branch --cov-report=term-missing
 ```
 
-La configuración de la cobertura está en `.coveragerc`: deja afuera `tests/`, `.venv/` y el bloque `if __name__ == "__main__":`.
+Coverage is configured in `.coveragerc`: it leaves out `tests/`, `.venv/` and the `if __name__ == "__main__":` block.
 
-## Calidad del código
+## Code quality
 
 ```bash
 python -m flake8 .
@@ -193,25 +193,25 @@ python -m black --check .
 python -m isort --check-only .
 ```
 
-- **flake8, mypy e isort:** se configuran en `setup.cfg`. flake8 usa líneas de 88 caracteres, como black. mypy exige type hints en todas las funciones. isort usa `profile = black`.
-- **bandit:** el único aviso, B311 (`random` no sirve para criptografía), está desactivado con `# nosec B311` en la línea del `shuffle` de `RandomMode`, con un comentario que explica por qué no aplica.
+- **flake8, mypy and isort:** configured in `setup.cfg`. flake8 uses 88-character lines, like black. mypy requires type hints on every function. isort uses `profile = black`.
+- **bandit:** its only warning, B311 (`random` is not suitable for cryptography), is silenced with `# nosec B311` on the `shuffle` line of `RandomMode`, with a comment explaining why it does not apply.
 
-## Arquitectura
+## Architecture
 
 ```text
                                main.py
-               (argparse, conecta las piezas, códigos de salida)
+               (argparse, wires the pieces, exit codes)
                   │                   │                     │
                   ▼                   ▼                     ▼
            data_loader.py       quiz_engine.py            ui.py
-          load_flashcards()     (ver abajo)          ConsoleUI, prompt_answer,
+          load_flashcards()     (see below)          ConsoleUI, prompt_answer,
                   │                                    render_summary
                   ▼
         utils/file_handler.py           models.py: Flashcard(front, back),
-          read_json_file()              inmutable, compartida por todos
+          read_json_file()              immutable, shared by all
 
 
-  quiz_engine.py por dentro:
+  Inside quiz_engine.py:
 
   ┌─ FACTORY ────────────────────┐     ┌─ STRATEGY ───────────────────────┐
   │ QuizModeFactory              │     │ QuizMode (ABC)                   │
@@ -226,51 +226,51 @@ python -m isort --check-only .
                                                      │ record_result()
   ┌─ OBSERVER ────────────────────────────────────────┼──────────────────┐
   │                                    QuizEngine.run()                  │
-  │      answer_provider (prompt_answer, ui.py) ──> respuesta del usuario│
+  │      answer_provider (prompt_answer, ui.py) ──> the user's answer    │
   │                                         │                            │
   │                     on_question / on_answer / on_finish              │
   │                                         ▼                            │
   │                       QuizObserver (ABC, observers.py)               │
-  │                         ├── SessionStats (stats.py): cuenta          │
-  │                         │   aciertos, precisión y omitidos           │
-  │                         └── ConsoleUI (ui.py): muestra la pregunta   │
-  │                             y el aviso de acierto o fallo            │
+  │                         ├── SessionStats (stats.py): counts          │
+  │                         │   hits, accuracy and missed terms          │
+  │                         └── ConsoleUI (ui.py): shows the question    │
+  │                             and the correct/incorrect feedback       │
   └──────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Strategy:** cada modo decide qué tarjeta sigue. `QuizEngine` solo conoce la interfaz `QuizMode`, así que los modos se cambian sin tocar el motor.
-- **Factory:** `QuizModeFactory` convierte el nombre de `-m` en un modo buscándolo en un registro (`_modes`), sin `if`/`elif`. `register` agrega modos nuevos.
-- **Observer:** `QuizEngine` avisa cada evento a sus observadores. Las estadísticas y la consola no se conocen entre sí, y `quiz_engine.py` y `stats.py` nunca imprimen ni leen de la consola: eso lo hacen solo `ui.py` y `main.py`.
+- **Strategy:** each mode decides which card comes next. `QuizEngine` only knows the `QuizMode` interface, so modes can be swapped without touching the engine.
+- **Factory:** `QuizModeFactory` turns the `-m` name into a mode by looking it up in a registry (`_modes`), without `if`/`elif`. `register` adds new modes.
+- **Observer:** `QuizEngine` notifies each event to its observers. The statistics and the console do not know about each other, and `quiz_engine.py` and `stats.py` never print or read from the console: only `ui.py` and `main.py` do.
 
-El detalle de las firmas y las decisiones de diseño está en [`docs/architecture.md`](docs/architecture.md).
+The signatures and design decisions are detailed in [`docs/architecture.md`](docs/architecture.md).
 
-### Estructura del repositorio
+### Repository layout
 
 ```text
 .
-├── main.py                 # CLI: argumentos, flujo y códigos de salida
-├── data_loader.py          # Valida el JSON y crea las tarjetas (FlashcardLoadError)
+├── main.py                 # CLI: arguments, flow and exit codes
+├── data_loader.py          # Validates the JSON and builds the cards (FlashcardLoadError)
 ├── models.py               # Flashcard
-├── quiz_engine.py          # Modos (Strategy), QuizModeFactory (Factory) y QuizEngine
+├── quiz_engine.py          # Modes (Strategy), QuizModeFactory (Factory) and QuizEngine
 ├── observers.py            # QuizObserver (Observer)
 ├── stats.py                # SessionStats
-├── ui.py                   # Consola: preguntas, colores y resumen
-├── utils/file_handler.py   # Lee un archivo UTF-8 y lo parsea como JSON
-├── data/                   # Mazos de ejemplo
-├── tests/                  # Suite de pytest
-├── docs/                   # Arquitectura, registro de IA y plantilla del informe
-├── ai_guidance/            # Guías de prompting y revisión de código
-├── requirements.txt        # Herramientas de desarrollo
-├── setup.cfg               # Configuración de flake8, mypy e isort
-├── .coveragerc             # Configuración de la cobertura
-└── pytest.ini              # Configuración de pytest
+├── ui.py                   # Console: questions, colors and summary
+├── utils/file_handler.py   # Reads a UTF-8 file and parses it as JSON
+├── data/                   # Sample decks
+├── tests/                  # pytest suite
+├── docs/                   # Architecture, AI edit log and report template
+├── ai_guidance/            # Prompting and code review guides
+├── requirements.txt        # Development tools
+├── setup.cfg               # flake8, mypy and isort configuration
+├── .coveragerc             # Coverage configuration
+└── pytest.ini              # pytest configuration
 ```
 
-## Cómo agregar un modo nuevo
+## Adding a new mode
 
-Un modo es una subclase de `QuizMode` que se registra en la factory con `QuizModeFactory.register`. El motor, las estadísticas y la consola no se tocan.
+A mode is a subclass of `QuizMode` registered in the factory with `QuizModeFactory.register`. The engine, the statistics and the console stay untouched.
 
-1. Creá un archivo nuevo, por ejemplo `reverse_mode.py`, con la clase y la llamada a `register`:
+1. Create a new file, for example `reverse_mode.py`, with the class and the `register` call:
 
    ```python
    """Quiz mode that asks the deck from the last card to the first."""
@@ -282,7 +282,7 @@ Un modo es una subclase de `QuizMode` que se registra en la factory con `QuizMod
    class ReverseMode(QuizMode):
        """Asks every card exactly once, from the last one to the first."""
 
-       description = "pregunta cada tarjeta una vez, del final al principio"
+       description = "asks every card once, from last to first"
 
        def next_card(self) -> Flashcard | None:
            """Return the last card not asked yet, or None when none are left."""
@@ -292,24 +292,24 @@ Un modo es una subclase de `QuizMode` que se registra en la factory con `QuizMod
    QuizModeFactory.register("reverse", ReverseMode)
    ```
 
-   - `next_card()` es obligatorio: devuelve la próxima tarjeta, o `None` cuando el quiz terminó.
-   - `record_result(card, correct)` es opcional: el motor lo llama después de cada respuesta, por si el modo necesita saber si acertaste (como `AdaptiveMode`).
-   - `self._cards` es una copia del mazo que hace `QuizMode.__init__`, así que el modo puede modificarla sin tocar la lista original.
-   - `description` es la línea que aparece en `--help`.
-   - Si el constructor recibe parámetros extra, `QuizModeFactory.create(name, cards, **kwargs)` se los pasa.
+   - `next_card()` is required: it returns the next card, or `None` when the quiz is over.
+   - `record_result(card, correct)` is optional: the engine calls it after each answer, in case the mode needs to know whether you were right (like `AdaptiveMode`).
+   - `self._cards` is a copy of the deck made by `QuizMode.__init__`, so the mode can modify it without touching the original list.
+   - `description` is the line shown in `--help`.
+   - If the constructor takes extra parameters, `QuizModeFactory.create(name, cards, **kwargs)` passes them along.
 
-2. Importá el archivo en `main.py`, entre los imports del proyecto. El `register` corre recién cuando alguien importa el archivo. Después corré `python -m isort .`, que lo ubica en el orden que piden las herramientas (antes de los `from ... import`):
+2. Import the file in `main.py`, among the project imports. `register` only runs when someone imports the file. Then run `python -m isort .`, which puts it where the tools expect it (before the `from ... import` lines):
 
    ```python
-   import reverse_mode  # noqa: F401  (al importarlo, registra el modo "reverse")
+   import reverse_mode  # noqa: F401  (importing it registers the "reverse" mode)
    ```
 
-3. Agregá `"reverse"` a la lista `BUILT_IN_MODES` de `tests/test_quiz_modes.py`, en orden alfabético: `["adaptive", "random", "reverse", "sequential"]`. El test `test_factory_available_modes_lists_the_three_built_ins` comprueba que el registro tenga exactamente los modos esperados, y como los tests importan `main.py`, el modo nuevo queda registrado.
+3. Add `"reverse"` to the `BUILT_IN_MODES` list in `tests/test_quiz_modes.py`, in alphabetical order: `["adaptive", "random", "reverse", "sequential"]`. The test `test_factory_available_modes_lists_the_three_built_ins` checks that the registry has exactly the expected modes, and since the tests import `main.py`, the new mode is registered.
 
-Listo: `-m reverse` funciona y el modo aparece en `python main.py --help`, porque las opciones de `-m` y la lista de modos de la ayuda se arman desde el registro.
+Done: `-m reverse` works and the mode shows up in `python main.py --help`, because the `-m` choices and the list of modes in the help are built from the registry.
 
 ```bash
 python main.py -m reverse -f data/glossary.json
 ```
 
-Para probarlo, `QuizModeFactory.create("reverse", cards)` devuelve el modo, y podés recorrerlo con `next_card()` igual que en `tests/test_quiz_modes.py`.
+To test it, `QuizModeFactory.create("reverse", cards)` returns the mode, and you can step through it with `next_card()` just like in `tests/test_quiz_modes.py`.

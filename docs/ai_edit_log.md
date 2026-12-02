@@ -805,6 +805,7 @@ modes:
 1. "I am worried about the language inconsistency."
 2. "I need everything to be in English, what do you propose?"
 3. "Go ahead, start with phase 1 and translate the whole log."
+4. "Go ahead, continue with phase 2."
 
 **AI Response:**
 
@@ -814,6 +815,7 @@ modes:
   - **RED:** it switched the tests to the English strings first (messages, summary, table labels, `--help` text, test names such as `..._is_in_spanish` → `..._is_in_english`, and Spanish test data such as `"hola"` or `"ave"`). 27 tests failed for the expected reason.
   - **GREEN:** it translated every user-facing string in `ui.py`, `main.py`, `quiz_engine.py` and `data_loader.py`. For example, the summary is now `Summary: 2 questions · 50.0% accuracy · Missed: CDN`, the table rows are `Total questions`, `Correct answers`, `Incorrect answers` and `Accuracy`, and Ctrl+C outside the prompt prints `Cancelled.`.
   - It checked `--help`, a game, `--stats` and the error cases by hand. argparse's own text and the app's text are now in the same language, which also resolves finding #10 of step 6 without any extra code.
+- **Phase 2:** it translated `README.md` and `docs/architecture.md`. Instead of translating the sample outputs, it captured them again by running the app (a game, the compact summary, the `--stats` table, `Missed: none`), so they match the real output; the usage line now says `FILE`, argparse's default metavar. It also applied the "Adding a new mode" recipe in a clean copy of the repository, with the new English `description`: 156 tests green, isort, flake8, black and mypy clean, and `reverse` listed in `--help`.
 - **Phase 3:** it translated every entry of this log, marking the quoted prompts as "(translated from Spanish)", and added a note at the top of the entries explaining the translation.
 
 **Changes Made:**
@@ -828,7 +830,7 @@ modes:
 - **Prompts marked as translated:** they were written in Spanish; presenting them as if they had been written in English would misrepresent the record.
 - **Old commits untouched:** commits in Spanish before a given date are not a quality problem, while rewriting a published history is a real risk.
 
-**Outcome:** after phase 1, 156 of 156 tests green with 100% line and branch coverage, and flake8, mypy, bandit, black and isort at zero (commit `bd29fe2`). No Spanish text is left in the code or the tests, except the `Ñandú` test data used on purpose to test UTF-8.
+**Outcome:** after phase 1, 156 of 156 tests green with 100% line and branch coverage, and flake8, mypy, bandit, black and isort at zero (commit `bd29fe2`). No Spanish text is left in the code or the tests, except the `Ñandú` test data used on purpose to test UTF-8. After phase 2, the README and `docs/architecture.md` are in English and every output they show was copied from a real run.
 
 **Lessons Learned:**
 

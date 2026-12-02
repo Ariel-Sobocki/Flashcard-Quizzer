@@ -1,23 +1,23 @@
-# Arquitectura de Flashcard Quizzer
+# Flashcard Quizzer Architecture
 
-Firmas públicas aprobadas en el paso 1 (2026-12-01). Salen de los prompts A y B de `paso_a_paso.md` y son la base de los tests. Pegá la sección de cada módulo en el prompt A correspondiente.
+Public signatures approved in step 1 (2026-12-01). They come from prompts A and B in `paso_a_paso.md` and are the basis of the tests. Paste each module's section into the matching prompt A.
 
-## Módulos y responsabilidades
+## Modules and responsibilities
 
-| Módulo | Responsabilidad | Paso |
+| Module | Responsibility | Step |
 | --- | --- | --- |
-| `models.py` | Modelo de dominio: `Flashcard` inmutable. Sin dependencias del proyecto. | 1 |
-| `utils/file_handler.py` | Leer un archivo UTF-8 y parsearlo como JSON. No sabe nada de tarjetas. | 2 |
-| `data_loader.py` | Validar el JSON (lista o `{"cards": [...]}`) y convertirlo en `list[Flashcard]`. Toda falla termina en `FlashcardLoadError`. | 2 |
-| `observers.py` | Interfaz `QuizObserver` (**Observer**). Está aparte para que `quiz_engine` y `stats` la importen sin importarse en círculo. | 8 |
-| `quiz_engine.py` | Modos de quiz (**Strategy**), selección del modo (**Factory**) y motor que notifica eventos (**Observer**). Reexporta `QuizObserver`. Sin `print`/`input` y sin importar `ui`. | 3, 4, 5 |
-| `stats.py` | `SessionStats`: observador que cuenta respuestas y términos omitidos. Sin `print`/`input` y sin importar `ui`. | 5 |
-| `ui.py` | Único módulo que imprime y lee de la consola: preguntas, feedback con colores y resumen. | 6 |
-| `main.py` | CLI con `argparse`: conecta las piezas y devuelve el código de salida. | 6 |
+| `models.py` | Domain model: immutable `Flashcard`. No project dependencies. | 1 |
+| `utils/file_handler.py` | Read a UTF-8 file and parse it as JSON. Knows nothing about cards. | 2 |
+| `data_loader.py` | Validate the JSON (list or `{"cards": [...]}`) and turn it into `list[Flashcard]`. Every failure ends as `FlashcardLoadError`. | 2 |
+| `observers.py` | The `QuizObserver` interface (**Observer**). It lives on its own so that `quiz_engine` and `stats` can import it without a circular import. | 8 |
+| `quiz_engine.py` | Quiz modes (**Strategy**), mode selection (**Factory**) and the engine that notifies events (**Observer**). Re-exports `QuizObserver`. No `print`/`input` and no `ui` import. | 3, 4, 5 |
+| `stats.py` | `SessionStats`: observer that counts answers and missed terms. No `print`/`input` and no `ui` import. | 5 |
+| `ui.py` | The only module that prints and reads from the console: questions, colored feedback and summary. | 6 |
+| `main.py` | `argparse` CLI: wires the pieces and returns the exit code. | 6 |
 
-## Diagrama de dependencias
+## Dependency diagram
 
-La flecha `A --> B` significa "A importa B". No hay ciclos en tiempo de ejecución.
+The arrow `A --> B` means "A imports B". There are no cycles at run time.
 
 ```text
 main.py
@@ -26,13 +26,13 @@ main.py
  ├──> quiz_engine.py ──> models.py, observers.py, stats.py
  ├──> stats.py ───────> observers.py, models.py
  ├──> ui.py ──────────> observers.py, stats.py, models.py
- └ (vía los anteriores) observers.py ──> models.py
-                           ┆┄┄┄┄┄┄┄┄┄┄> stats.py   (solo bajo TYPE_CHECKING, para la anotación de on_finish)
+ └ (through the above) observers.py ──> models.py
+                           ┆┄┄┄┄┄┄┄┄┄┄> stats.py   (only under TYPE_CHECKING, for the on_finish annotation)
 ```
 
-## Firmas públicas
+## Public signatures
 
-### `models.py` (paso 1)
+### `models.py` (step 1)
 
 ```python
 @dataclass(frozen=True)
@@ -41,12 +41,12 @@ class Flashcard:
     back: str
 ```
 
-### `utils/file_handler.py` y `data_loader.py` (paso 2)
+### `utils/file_handler.py` and `data_loader.py` (step 2)
 
 ```python
 # utils/file_handler.py
 def read_json_file(path: str | Path) -> Any
-    # Abre con `with open(..., encoding="utf-8")` y `json.load`. Nada de eval, pickle ni yaml.load.
+    # Opens with `with open(..., encoding="utf-8")` and `json.load`. No eval, pickle or yaml.load.
 
 # data_loader.py
 class FlashcardLoadError(Exception): ...
@@ -54,76 +54,76 @@ class FlashcardLoadError(Exception): ...
 def load_flashcards(path: str | Path) -> list[Flashcard]
 ```
 
-Comportamiento esperado de `load_flashcards`:
+Expected behavior of `load_flashcards`:
 
-- Acepta una lista de `{"front", "back"}` o un objeto `{"cards": [...]}`. Aplica `strip()` a los valores.
-- Lanza `FlashcardLoadError`, nunca `json.JSONDecodeError` ni otra excepción de bajo nivel, en estos casos:
-  - el archivo no existe;
-  - el JSON está mal formado (el mensaje menciona la línea);
-  - el mazo está vacío (`[]` o `{"cards": []}`);
-  - la raíz no es una lista ni un objeto;
-  - `{"cards": "x"}`, o un objeto sin la clave `cards`;
-  - a una carta le falta `front` o `back` (el mensaje menciona el índice de la carta, **empezando en 0** como en Python: la tercera carta es el índice 2);
-  - `front` o `back` no es un string, o está vacío o tiene solo espacios;
-  - `front` o `back` tiene caracteres de control (categoría Unicode `Cc`) distintos de `\n` y `\t`, después del `strip()`: ESC, BEL, CR, DEL, códigos C1, etc. Así un mazo compartido no puede mandar secuencias a la terminal (borrar la pantalla, cambiar el título). Revisión global del paso 8, hallazgo #3.
-  - `back` tiene un `\n` (en `front` se permite): la respuesta se lee con `input()`, que lee una sola línea, así que esa tarjeta nunca se podría acertar. Revisión con `code_review_checklist.md`.
-- Captura excepciones específicas y las encadena con `raise FlashcardLoadError(...) from err`. Nada de `except:` desnudo ni `except Exception`. No imprime nada.
+- Accepts a list of `{"front", "back"}` or a `{"cards": [...]}` object. Applies `strip()` to the values.
+- Raises `FlashcardLoadError`, never `json.JSONDecodeError` or another low-level exception, when:
+  - the file does not exist;
+  - the JSON is malformed (the message mentions the line);
+  - the deck is empty (`[]` or `{"cards": []}`);
+  - the root is neither a list nor an object;
+  - `{"cards": "x"}`, or an object without the `cards` key;
+  - a card is missing `front` or `back` (the message mentions the card's index, **starting at 0** as in Python: the third card is index 2);
+  - `front` or `back` is not a string, or is empty or only spaces;
+  - `front` or `back` contains control characters (Unicode category `Cc`) other than `\n` and `\t`, after `strip()`: ESC, BEL, CR, DEL, C1 codes, etc. This way a shared deck cannot send sequences to the terminal (clear the screen, change the title). Step 8 global review, finding #3.
+  - `back` contains a `\n` (allowed in `front`): the answer is read with `input()`, which reads a single line, so that card could never be answered correctly. Review with `code_review_checklist.md`.
+- Catches specific exceptions and chains them with `raise FlashcardLoadError(...) from err`. No bare `except:` and no `except Exception`. Prints nothing.
 
-### `quiz_engine.py`: Strategy (paso 3)
+### `quiz_engine.py`: Strategy (step 3)
 
 ```python
 class QuizMode(ABC):
-    description: ClassVar[str] = ""                         # una línea para --help, en español
-    def __init__(self, cards: list[Flashcard]) -> None      # ValueError si la lista está vacía
+    description: ClassVar[str] = ""                         # one line for --help
+    def __init__(self, cards: list[Flashcard]) -> None      # ValueError if the list is empty
     @abstractmethod
-    def next_card(self) -> Flashcard | None                 # None = el quiz terminó
-    def record_result(self, card: Flashcard, correct: bool) -> None   # por defecto no hace nada
+    def next_card(self) -> Flashcard | None                 # None = the quiz is over
+    def record_result(self, card: Flashcard, correct: bool) -> None   # does nothing by default
 
-class SequentialMode(QuizMode): ...                         # orden del mazo, de 1 a N
+class SequentialMode(QuizMode): ...                         # deck order, from 1 to N
 class RandomMode(QuizMode):
     def __init__(self, cards: list[Flashcard], rng: random.Random | None = None) -> None
-        # Baraja una copia con el rng inyectado, nunca el módulo random global; no muta la lista original.
+        # Shuffles a copy with the injected rng, never the global random module; does not mutate the original list.
 class AdaptiveMode(QuizMode):
     HITS_TO_CLEAR = 2
-    DEFAULT_MAX_ROUNDS = 3                                  # también lo usa su description
+    DEFAULT_MAX_ROUNDS = 3                                  # also used by its description
     def __init__(self, cards: list[Flashcard], max_rounds: int = DEFAULT_MAX_ROUNDS) -> None
-        # ValueError si max_rounds < 1. Algoritmo en "Comportamiento de AdaptiveMode", más abajo.
+        # ValueError if max_rounds < 1. Algorithm in "AdaptiveMode behavior", below.
 ```
 
-Comportamiento de `AdaptiveMode` (resuelve el punto abierto 2):
+`AdaptiveMode` behavior (resolves open point 2):
 
-- **Ronda 1:** recorre todo el mazo en orden, incluidas las cartas repetidas.
-- **Pendientes:** una carta queda pendiente desde que se falla hasta que se acierta `HITS_TO_CLEAR` (2) veces después de ese primer fallo. Los fallos se acumulan entre rondas.
-- **Rondas siguientes:** preguntan las cartas pendientes ordenadas por fallos acumulados, de más a menos; si empatan, se respeta el orden del mazo (`sort` estable). Las cartas iguales comparten los contadores, así que en estas rondas aparecen una sola vez.
-- **Fin:** `next_card` devuelve `None` cuando no quedan pendientes o cuando ya se jugaron `max_rounds` rondas (la ronda 1 cuenta). Si el usuario siempre falla, cada carta aparece exactamente `max_rounds` veces. Una vez que devuelve `None`, sigue devolviendo `None` aunque después llegue un `record_result` que deje una carta pendiente.
-- **Complejidad:** O(max_rounds · N log N) en tiempo, por el ordenamiento de cada ronda; O(1) por cada `next_card` y cada `record_result`; O(N) en memoria. El contador de rondas tiene tope, así que no puede haber un loop infinito.
-- **Ejemplo:** mazo `[q1, q2, q3]`. En la ronda 1, q1 y q2 se fallan y q3 se acierta. En la ronda 2 salen q1 (se acierta) y q2 (se falla), en orden del mazo porque empatan. En la ronda 3 sale primero q2 (2 fallos) y después q1 (1 fallo).
+- **Round 1:** goes through the whole deck in order, including repeated cards.
+- **Pending:** a card is pending from the moment it is missed until it is answered correctly `HITS_TO_CLEAR` (2) times after that first miss. Misses add up across rounds.
+- **Later rounds:** ask the pending cards sorted by accumulated misses, most first; ties keep deck order (stable `sort`). Equal cards share their counters, so they appear only once in these rounds.
+- **End:** `next_card` returns `None` when no cards are pending or when `max_rounds` rounds have been played (round 1 counts). If the user always misses, each card appears exactly `max_rounds` times. Once it returns `None`, it keeps returning `None` even if a later `record_result` leaves a card pending.
+- **Complexity:** O(max_rounds · N log N) time, because of each round's sort; O(1) per `next_card` and per `record_result`; O(N) memory. The round counter has a cap, so an infinite loop is impossible.
+- **Example:** deck `[q1, q2, q3]`. In round 1, q1 and q2 are missed and q3 is correct. Round 2 asks q1 (correct) and q2 (missed), in deck order because they are tied. Round 3 asks q2 first (2 misses) and then q1 (1 miss).
 
-### `quiz_engine.py`: Factory (paso 4)
+### `quiz_engine.py`: Factory (step 4)
 
 ```python
 class QuizModeFactory:
-    _modes: dict[str, type[QuizMode]]                       # registro; prohibido elegir la clase con if/elif
+    _modes: dict[str, type[QuizMode]]                       # registry; choosing the class with if/elif is forbidden
     @classmethod
     def create(cls, name: str, cards: list[Flashcard], **kwargs: Any) -> QuizMode
-        # No distingue mayúsculas ni espacios (" Adaptive "). Los kwargs llegan al constructor (p. ej. max_rounds).
-        # ValueError con la lista de modos válidos si el nombre no existe.
+        # Ignores case and spaces (" Adaptive "). The kwargs reach the constructor (e.g. max_rounds).
+        # ValueError listing the valid modes if the name does not exist.
     @classmethod
     def available_modes(cls) -> list[str]                   # ["sequential", "random", "adaptive"]
     @classmethod
-    def descriptions(cls) -> dict[str, str]                 # nombre -> description, en orden de registro
+    def descriptions(cls) -> dict[str, str]                 # name -> description, in registration order
     @staticmethod
-    def normalize_name(name: str) -> str                    # strip().lower(); la usan create, register y -m
+    def normalize_name(name: str) -> str                    # strip().lower(); used by create, register and -m
     @classmethod
     def register(cls, name: str, mode_cls: type[QuizMode]) -> None
-        # TypeError si mode_cls no hereda de QuizMode. Normaliza el nombre igual que create;
-        # un nombre que ya existe se reemplaza.
+        # TypeError if mode_cls does not inherit from QuizMode. Normalizes the name like create;
+        # an existing name is replaced.
 ```
 
-### `quiz_engine.py` y `stats.py`: Observer y motor (paso 5)
+### `quiz_engine.py` and `stats.py`: Observer and engine (step 5)
 
 ```python
-# observers.py (antes en quiz_engine.py, que lo reexporta)
+# observers.py (formerly in quiz_engine.py, which re-exports it)
 class QuizObserver(ABC):
     def on_question(self, card: Flashcard) -> None
     def on_answer(self, card: Flashcard, answer: str, correct: bool) -> None
@@ -135,75 +135,75 @@ class QuizEngine:
                  answer_provider: Callable[[Flashcard], str | None]) -> None
     def attach(self, observer: QuizObserver) -> None
     def run(self) -> SessionStats
-        # Por carta: on_question -> answer_provider -> check_answer -> mode.record_result -> on_answer.
-        # Si answer_provider devuelve None, corta; on_finish se llama una sola vez al final, en los dos casos.
-        # No captura KeyboardInterrupt: eso lo resuelve answer_provider, en la UI, devolviendo None.
-        # No captura ninguna excepción: si answer_provider u otro observador lanza, on_finish no se llama.
-        # El motor crea su propio SessionStats (primer observador); run() lo devuelve y on_finish lo recibe.
-        # RuntimeError si run() se llama dos veces en el mismo motor.
+        # Per card: on_question -> answer_provider -> check_answer -> mode.record_result -> on_answer.
+        # If answer_provider returns None, it stops; on_finish is called exactly once at the end, in both cases.
+        # Does not catch KeyboardInterrupt: answer_provider, in the UI, handles it by returning None.
+        # Catches no exception: if answer_provider or another observer raises, on_finish is not called.
+        # The engine creates its own SessionStats (first observer); run() returns it and on_finish receives it.
+        # RuntimeError if run() is called twice on the same engine.
     @staticmethod
     def check_answer(card: Flashcard, answer: str) -> bool
-        # Sin distinguir mayúsculas y con strip() en los dos lados; una respuesta vacía es incorrecta.
+        # Case-insensitive, with strip() on both sides; an empty answer is incorrect.
 
 # stats.py
 class SessionStats(QuizObserver):
     total: int
     correct: int
     @property
-    def accuracy(self) -> float           # porcentaje; 0.0 con 0 preguntas (sin ZeroDivisionError)
+    def accuracy(self) -> float           # percentage; 0.0 with 0 questions (no ZeroDivisionError)
     @property
-    def missed_terms(self) -> list[str]   # front fallado al menos una vez (aunque después se acierte),
-                                          # sin duplicados y en orden de aparición
+    def missed_terms(self) -> list[str]   # fronts missed at least once (even if answered correctly later),
+                                          # without duplicates and in order of appearance
 ```
 
-### `ui.py` y `main.py` (paso 6)
+### `ui.py` and `main.py` (step 6)
 
 ```python
 # ui.py
 class ConsoleUI(QuizObserver):
     def __init__(self, use_color: bool | None = None) -> None
-        # None = detectarlo: sin colores si sys.stdout no es una TTY o si existe NO_COLOR.
-        # Acierto en verde y fallo en rojo (ANSI, sin dependencias); un fallo muestra la respuesta correcta.
+        # None = detect it: no colors if sys.stdout is not a TTY or if NO_COLOR is set.
+        # Correct in green and incorrect in red (ANSI, no dependencies); a miss shows the right answer.
 
 def prompt_answer(card: Flashcard) -> str | None
-    # Devuelve el texto ingresado; None con "exit" (sin distinguir mayúsculas), KeyboardInterrupt o EOFError.
-    # Limitación conocida: una tarjeta cuya respuesta es "exit" no se puede contestar bien.
+    # Returns the typed text; None on "exit" (case-insensitive), KeyboardInterrupt or EOFError.
+    # Known limitation: a card whose answer is "exit" cannot be answered correctly.
 
 def render_summary(stats: SessionStats, detailed: bool) -> str
-    # Los dos formatos incluyen el total, la precisión con 1 decimal y cada término omitido
-    # ("Omitidos: ninguno" si no hay). Con 0 preguntas muestra 0.0%.
-    # detailed=False: una sola línea, p. ej. "Resumen: 10 preguntas · 80.0% de precisión · Omitidos: DNS, TLS"
-    #   (en singular con 1: "1 pregunta").
-    # detailed=True: tabla alineada de varias líneas que además incluye "Correctas" e "Incorrectas".
+    # Both formats include the total, the accuracy with 1 decimal and every missed term
+    # ("Missed: none" if there are none). With 0 questions it shows 0.0%.
+    # detailed=False: a single line, e.g. "Summary: 10 questions · 80.0% accuracy · Missed: DNS, TLS"
+    #   (singular with 1: "1 question").
+    # detailed=True: aligned multi-line table that also includes "Correct answers" and "Incorrect answers".
 
 # main.py
 def build_parser() -> argparse.ArgumentParser
-    # -f/--file (obligatorio)
+    # -f/--file (required)
     # -m/--mode (choices=QuizModeFactory.available_modes(), default "sequential");
-    #   type=QuizModeFactory.normalize_name, que argparse aplica antes de choices: -m Adaptive funciona.
-    # --stats (action="store_true", help "Muestra la tabla de estadísticas detallada en lugar del resumen compacto")
-    # epilog: una línea por modo registrado, armada con QuizModeFactory.descriptions(), y cómo salir
-    #   del quiz (exit, Ctrl+C o Ctrl+D); RawDescriptionHelpFormatter.
-    # Un modo nuevo: un archivo que llama a register() y un import en main.py; nada más cambia.
+    #   type=QuizModeFactory.normalize_name, which argparse applies before choices: -m Adaptive works.
+    # --stats (action="store_true", help "Show the detailed statistics table instead of the compact summary.")
+    # epilog: one line per registered mode, built with QuizModeFactory.descriptions(), and how to quit
+    #   the quiz (exit, Ctrl+C or Ctrl+D); RawDescriptionHelpFormatter.
+    # A new mode: a file that calls register() and an import in main.py; nothing else changes.
 def main(argv: list[str] | None = None) -> int
-    # Siempre muestra el resumen al terminar; --stats solo cambia detailed.
-    # Captura FlashcardLoadError: "Error: <mensaje>" en stderr, devuelve 1, sin traceback.
-    # 0 si termina bien (también si el usuario sale con exit, Ctrl+C o Ctrl+D en la pregunta);
-    #   argparse sale con 2 si los argumentos son inválidos.
-    # Ctrl+C en cualquier otro momento (p. ej. mientras carga el mazo): "Cancelado." en stderr y devuelve 130,
-    #   sin traceback. Captura KeyboardInterrupt, no excepciones genéricas.
-    # El archivo termina con: if __name__ == "__main__": sys.exit(main())
+    # Always shows the summary at the end; --stats only changes detailed.
+    # Catches FlashcardLoadError: "Error: <message>" to stderr, returns 1, no traceback.
+    # 0 when it finishes normally (also when the user quits with exit, Ctrl+C or Ctrl+D at the prompt);
+    #   argparse exits with 2 if the arguments are invalid.
+    # Ctrl+C at any other moment (e.g. while loading the deck): "Cancelled." to stderr and returns 130,
+    #   no traceback. Catches KeyboardInterrupt, not generic exceptions.
+    # The file ends with: if __name__ == "__main__": sys.exit(main())
 ```
 
-## Reglas
+## Rules
 
-- `quiz_engine.py` y `stats.py` no importan `ui.py` ni usan `print`/`input`.
-- Las dos vistas del resumen salen del mismo `SessionStats`, sin duplicar cálculos.
-- Type hints, docstrings (con `Raises:` donde corresponda) y PEP 8 en todo el código.
+- `quiz_engine.py` and `stats.py` do not import `ui.py` or use `print`/`input`.
+- Both summary views come from the same `SessionStats`, with no duplicated calculations.
+- Type hints, docstrings (with `Raises:` where relevant) and PEP 8 throughout the code.
 
-## Puntos abiertos (resolverlos en el prompt del paso indicado)
+## Open points (resolve them in the prompt of the given step)
 
-1. **Paso 2: dónde se crea `FlashcardLoadError`.** Si `file_handler.py` la importara de `data_loader.py`, habría un import circular. Propuesta: `read_json_file` deja pasar las excepciones estándar (`FileNotFoundError`, `json.JSONDecodeError`, etc.) y `load_flashcards` las envuelve en `FlashcardLoadError`.
-2. **Paso 3: la prioridad en adaptive. Resuelto el 2026-12-01:** una carta fallada queda pendiente hasta acertarla 2 veces (ver "Comportamiento de `AdaptiveMode`"). El planteo original era este: si las falladas se repiten en rondas y una carta acertada sale de la cola, todas las pendientes de una ronda tienen la misma cantidad de fallos, así que "priorizar las más falladas" nunca cambia el orden. Sin embargo, el prompt A del paso 3 pide testear que "la carta más fallada aparece antes que una fallada una sola vez". Hay que definir el algoritmo para que esa prioridad tenga efecto: por ejemplo, reinsertando cada carta fallada en la cola durante la misma pasada, o manteniendo pendiente una carta fallada hasta acertarla dos veces.
-3. **Paso 5: el ciclo entre `quiz_engine.py` y `stats.py`. Resuelto el 2026-12-01:** el motor crea su propio `SessionStats` en `__init__`, lo registra como primer observador y lo devuelve en `run()`, así que siempre hay estadísticas aunque nadie haga `attach`. Como el motor necesita la clase al ejecutarse, `quiz_engine.py` la importa dentro de `QuizEngine.__init__` (cuando los dos módulos ya están cargados) y usa `TYPE_CHECKING` solo para las anotaciones. El planteo original era este: `on_finish(stats: SessionStats)` y `run() -> SessionStats` necesitan el tipo `SessionStats`, y `SessionStats` hereda de `QuizObserver`. Hay que usar `TYPE_CHECKING` para la anotación y definir quién crea el `SessionStats` que devuelve `run()`: el motor internamente o quien llama, que lo pasa con `attach`.
-   **Actualizado en el paso 8 (revisión global, hallazgo #4):** `QuizObserver` pasó a `observers.py`. Ahora `quiz_engine.py` importa `SessionStats` al principio del archivo, sin el import dentro de `__init__`. El único `TYPE_CHECKING` que queda está en `observers.py`, para la anotación de `on_finish`.
+1. **Step 2: where `FlashcardLoadError` is defined.** If `file_handler.py` imported it from `data_loader.py`, there would be a circular import. Proposal: `read_json_file` lets the standard exceptions through (`FileNotFoundError`, `json.JSONDecodeError`, etc.) and `load_flashcards` wraps them in `FlashcardLoadError`.
+2. **Step 3: priority in adaptive mode. Resolved on 2026-12-01:** a missed card stays pending until it is answered correctly 2 times (see "`AdaptiveMode` behavior"). The original problem was this: if missed cards are repeated in rounds and a correct card leaves the queue, all the pending cards in a round have the same number of misses, so "prioritize the most missed" never changes the order. However, prompt A of step 3 asks to test that "the most missed card appears before one missed only once". The algorithm had to be defined so that this priority has an effect: for example, by reinserting each missed card into the queue during the same pass, or by keeping a missed card pending until it is answered correctly twice.
+3. **Step 5: the cycle between `quiz_engine.py` and `stats.py`. Resolved on 2026-12-01:** the engine creates its own `SessionStats` in `__init__`, registers it as the first observer and returns it from `run()`, so there are always statistics even if nobody calls `attach`. Since the engine needs the class at run time, `quiz_engine.py` imports it inside `QuizEngine.__init__` (when both modules are already loaded) and uses `TYPE_CHECKING` only for the annotations. The original problem was this: `on_finish(stats: SessionStats)` and `run() -> SessionStats` need the `SessionStats` type, and `SessionStats` inherits from `QuizObserver`. `TYPE_CHECKING` had to be used for the annotation, and it had to be decided who creates the `SessionStats` that `run()` returns: the engine internally or the caller, passing it through `attach`.
+   **Updated in step 8 (global review, finding #4):** `QuizObserver` moved to `observers.py`. Now `quiz_engine.py` imports `SessionStats` at the top of the file, without the import inside `__init__`. The only remaining `TYPE_CHECKING` is in `observers.py`, for the `on_finish` annotation.
