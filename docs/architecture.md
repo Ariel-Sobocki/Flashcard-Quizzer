@@ -66,6 +66,8 @@ Expected behavior of `load_flashcards`:
   - a card is missing `front` or `back` (the message mentions the card's index, **starting at 0** as in Python: the third card is index 2);
   - `front` or `back` is not a string, or is empty or only spaces;
   - `front` or `back` contains control characters (Unicode category `Cc`) other than `\n` and `\t`, after `strip()`: ESC, BEL, CR, DEL, C1 codes, etc. This way a shared deck cannot send sequences to the terminal (clear the screen, change the title). Step 8 global review, finding #3.
+  - `front` or `back` contains a Unicode bidirectional control (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069; `BIDI_CONTROL_CHARS`). They are category `Cf`, so the `Cc` check misses them, and they make the terminal show text in a different order than it is stored. Other `Cf` characters, such as the zero-width joiner used in emoji, are allowed. Review with `code_review_checklist.md`, finding #6.
+  - the file does not fit in memory (`MemoryError`, e.g. `-f /dev/zero`): "File too large to load". A FIFO or `/dev/stdin` is not detected: reading waits until the writer closes it. Review with `code_review_checklist.md`, finding #5.
   - `back` contains a `\n` (allowed in `front`): the answer is read with `input()`, which reads a single line, so that card could never be answered correctly. Review with `code_review_checklist.md`.
 - Catches specific exceptions and chains them with `raise FlashcardLoadError(...) from err`. No bare `except:` and no `except Exception`. Prints nothing.
 
@@ -144,6 +146,8 @@ class QuizEngine:
     @staticmethod
     def check_answer(card: Flashcard, answer: str) -> bool
         # Case-insensitive, with strip() on both sides; an empty answer is incorrect.
+        # Deliberate limits: lower(), not casefold() ("STRASSE" != "Straße"), and inner
+        # whitespace must match exactly ("a  b" != "a b"). Checklist review, finding #7.
 
 # stats.py
 class SessionStats(QuizObserver):

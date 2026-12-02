@@ -72,7 +72,7 @@ Your answer ('exit' to quit): Load Balancing
 Incorrect. The answer was: Load Balancer
 ```
 
-- **Answers:** case and leading or trailing spaces are ignored. An empty answer counts as incorrect.
+- **Answers:** case and leading or trailing spaces are ignored. An empty answer counts as incorrect. Spaces inside the answer must match ("a  b" is not "a b"), and special case rules are not applied ("STRASSE" is not "Straße").
 - **Quitting early:** type `exit`, or press Ctrl+C or Ctrl+D. The summary of what you answered is still shown. For that reason, a card whose answer is `exit` cannot be answered correctly.
 - **Colors:** turned off when the output is not a terminal (for example, with `| cat` or when redirecting to a file) or when the `NO_COLOR` environment variable is set.
 
@@ -158,6 +158,8 @@ A deck is a UTF-8 JSON file. Two layouts are accepted.
 - a card is not an object, or is missing `front` or `back` (the message gives the card's index, starting at 0);
 - `front` or `back` is not text, is empty or has only spaces;
 - `front` or `back` contains control characters other than newline and tab. This way, a deck someone shares with you cannot send sequences to the terminal, such as clearing the screen or changing the window title;
+- `front` or `back` contains Unicode bidirectional controls (such as U+202E), which would make the terminal show the text in a different order than it is stored;
+- the file is too large to fit in memory;
 - `back` contains a line break (allowed in `front`): the answer is typed on a single line, so that card could never be answered correctly.
 
 ### Included decks

@@ -8,6 +8,7 @@ provider, and ``render_summary`` formats the statistics at the end.
 
 import os
 import sys
+import unicodedata
 
 from models import Flashcard
 from observers import QuizObserver
@@ -91,7 +92,10 @@ def render_summary(stats: SessionStats, detailed: bool) -> str:
         detailed: ``False`` for one line; ``True`` for a table that also
             shows the correct and incorrect answers.
     """
-    missed = "Missed: " + (", ".join(stats.missed_terms) or "none")
+    # A front may contain line breaks or tabs (the loader allows them), but
+    # the summary shows each missed term on the same line.
+    terms = [_one_line(term) for term in stats.missed_terms]
+    missed = "Missed: " + (", ".join(terms) or "none")
     accuracy = f"{stats.accuracy:.1f}%"
     if not detailed:
         questions = "question" if stats.total == 1 else "questions"
@@ -106,17 +110,46 @@ def render_summary(stats: SessionStats, detailed: bool) -> str:
 
 
 def _render_table(rows: list[tuple[str, str]], footer: str) -> str:
-    """Draw ``rows`` as a two-column box table with ``footer`` below them."""
-    label_width = max(len(label) for label, _ in rows)
-    value_width = max(len(value) for _, value in rows)
+    """Draw ``rows`` as a two-column box table with ``footer`` below them.
+
+    Widths are measured in terminal columns (see ``_display_width``), so
+    wide characters such as CJK do not push the right border out of place.
+    """
+    label_width = max(_display_width(label) for label, _ in rows)
+    value_width = max(_display_width(value) for _, value in rows)
     # The footer spans both columns (and the separator between them).
-    value_width = max(value_width, len(footer) - label_width - 3)
+    value_width = max(value_width, _display_width(footer) - label_width - 3)
     footer_width = label_width + value_width + 3
 
     lines = [f"┌{'─' * (label_width + 2)}┬{'─' * (value_width + 2)}┐"]
     for label, value in rows:
-        lines.append(f"│ {label:<{label_width}} │ {value:<{value_width}} │")
+        lines.append(f"│ {_pad(label, label_width)} │ {_pad(value, value_width)} │")
     lines.append(f"├{'─' * (label_width + 2)}┴{'─' * (value_width + 2)}┤")
-    lines.append(f"│ {footer:<{footer_width}} │")
+    lines.append(f"│ {_pad(footer, footer_width)} │")
     lines.append(f"└{'─' * (footer_width + 2)}┘")
     return "\n".join(lines)
+
+
+def _one_line(text: str) -> str:
+    """Return ``text`` with each run of whitespace (line breaks too) as a space."""
+    return " ".join(text.split())
+
+
+def _display_width(text: str) -> int:
+    """Number of terminal columns ``text`` takes.
+
+    Wide and fullwidth characters (CJK, most emoji) take two columns and
+    combining marks take none; everything else takes one. This is an
+    approximation of what terminals do, enough to align the summary table.
+    """
+    width = 0
+    for char in text:
+        if unicodedata.combining(char):
+            continue
+        width += 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+    return width
+
+
+def _pad(text: str, width: int) -> str:
+    """Left-align ``text`` in ``width`` terminal columns."""
+    return text + " " * (width - _display_width(text))

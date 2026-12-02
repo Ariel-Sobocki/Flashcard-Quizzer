@@ -269,3 +269,40 @@ def test_smoke_load_real_decks(
     assert len(cards) == expected_count
     assert all(isinstance(card, Flashcard) for card in cards)
     assert cards[0].front == first_front
+
+
+@pytest.mark.parametrize(
+    ("card", "field"),
+    [
+        pytest.param({"front": "abc\u202edef", "back": "x"}, "front", id="rlo"),
+        pytest.param({"front": "A", "back": "\u2067yes\u2069"}, "back", id="rli-pdi"),
+        pytest.param({"front": "A\u200f", "back": "x"}, "front", id="rlm"),
+        pytest.param({"front": "A", "back": "\u061cx"}, "back", id="alm"),
+    ],
+)
+def test_bidi_control_characters_are_rejected(
+    tmp_path: Path, card: dict[str, str], field: str
+) -> None:
+    """Checklist finding #6: a deck cannot show text in a misleading order."""
+    path = write_deck(tmp_path, json.dumps([{"front": "OK", "back": "ok"}, card]))
+
+    with pytest.raises(FlashcardLoadError) as exc_info:
+        load_flashcards(path)
+
+    message = str(exc_info.value)
+    assert "index 1" in message
+    assert f'"{field}"' in message
+    assert "control characters" in message
+
+
+def test_other_format_characters_are_allowed(tmp_path: Path) -> None:
+    """Checklist finding #6: only bidi controls are rejected, not every Cf.
+
+    The zero-width joiner (U+200D) builds emoji such as the technologist.
+    """
+    card = {"front": "\U0001f469\u200d\U0001f4bb", "back": "technologist"}
+    path = write_deck(tmp_path, json.dumps([card]))
+
+    assert load_flashcards(path) == [
+        Flashcard(front=card["front"], back="technologist")
+    ]

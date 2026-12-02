@@ -24,6 +24,16 @@ REQUIRED_FIELDS = ("front", "back")
 # let a shared deck clear the screen or change the terminal's title.
 ALLOWED_CONTROL_CHARS = frozenset("\n\t")
 
+# Unicode bidirectional controls (category Cf, so the Cc check misses them).
+# They make the terminal show text in a different order than it is stored,
+# so a shared deck could display one answer and expect another.
+BIDI_CONTROL_CHARS = frozenset(
+    "\u061c"  # ARABIC LETTER MARK
+    "\u200e\u200f"  # LEFT-TO-RIGHT and RIGHT-TO-LEFT MARK
+    "\u202a\u202b\u202c\u202d\u202e"  # LRE, RLE, PDF, LRO, RLO
+    "\u2066\u2067\u2068\u2069"  # LRI, RLI, FSI, PDI
+)
+
 
 class FlashcardLoadError(Exception):
     """Raised when a deck cannot be read or is not a valid deck."""
@@ -45,8 +55,13 @@ def load_flashcards(path: str | Path) -> list[Flashcard]:
     Note:
         The whole file is loaded into memory (see ``read_json_file``). Peak
         memory is roughly 12 times the file size, so very large decks (for
-        example 500 MB, about 6 GB of RAM) may fail with ``MemoryError``.
-        Decks are expected to be small, so no size limit is enforced.
+        example 500 MB, about 6 GB of RAM), or an endless source such as
+        ``/dev/zero``, run out of memory; that is reported as
+        ``FlashcardLoadError``. Decks are expected to be small, so no size
+        limit is enforced.
+
+        Reading never times out: a path to a named pipe (FIFO) or to
+        ``/dev/stdin`` waits until something writes to it and closes it.
     """
     data = _read_deck_json(path)
     raw_cards = _extract_card_list(data, path)
@@ -60,8 +75,9 @@ def _read_deck_json(path: str | Path) -> Any:
         FlashcardLoadError: If the file is missing, is a directory, cannot be
             read (any ``OSError``), is not UTF-8, is not valid JSON (the
             message includes the line and column of the syntax error), is
-            nested too deeply, or contains a value Python cannot convert
-            (such as an integer with more than 4300 digits).
+            nested too deeply, contains a value Python cannot convert
+            (such as an integer with more than 4300 digits), or does not
+            fit in memory.
     """
     try:
         return read_json_file(path)
@@ -86,6 +102,9 @@ def _read_deck_json(path: str | Path) -> Any:
         raise FlashcardLoadError(
             f"JSON nested too deeply in {path}: cannot be processed"
         ) from err
+    except MemoryError as err:
+        # By the time this runs, the partly read data has been released.
+        raise FlashcardLoadError(f"File too large to load: {path}") from err
     except OSError as err:
         # Must come after the specific OSError subclasses above. Covers, for
         # example, a file name that is too long or a loop of symbolic links.
@@ -123,9 +142,10 @@ def _validate_card(raw: Any, index: int, source: str | Path) -> Flashcard:
     Raises:
         FlashcardLoadError: If the card is not an object, lacks ``front`` or
             ``back``, one of them is not a non-empty string, it contains
-            a control character other than newline and tab (after
-            stripping the surrounding whitespace), or ``back`` contains a
-            newline (the answer is typed on a single line).
+            a control character other than newline and tab or a Unicode
+            bidirectional control (after stripping the surrounding
+            whitespace), or ``back`` contains a newline (the answer is
+            typed on a single line).
     """
     if not isinstance(raw, dict):
         raise FlashcardLoadError(
@@ -158,8 +178,13 @@ def _validate_card(raw: Any, index: int, source: str | Path) -> Flashcard:
 
 
 def _has_forbidden_control_char(text: str) -> bool:
-    """Whether ``text`` has a control character outside ``ALLOWED_CONTROL_CHARS``."""
+    """Whether ``text`` has a forbidden control character.
+
+    Forbidden: any ``Cc`` character outside ``ALLOWED_CONTROL_CHARS``, and
+    any of ``BIDI_CONTROL_CHARS``.
+    """
     return any(
-        unicodedata.category(char) == "Cc" and char not in ALLOWED_CONTROL_CHARS
+        (unicodedata.category(char) == "Cc" and char not in ALLOWED_CONTROL_CHARS)
+        or char in BIDI_CONTROL_CHARS
         for char in text
     )

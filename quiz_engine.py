@@ -349,6 +349,14 @@ class QuizEngine:
 
         Case and surrounding whitespace are ignored on both sides. An empty
         (or blank) answer is always wrong.
+
+        The rule is deliberately simple, and two cases follow from it:
+
+        * Case is compared with ``lower()``, not ``casefold()``: special
+          case mappings are not applied, so "STRASSE" does not match
+          "Straße".
+        * Whitespace inside the answer must match exactly: "a  b" (two
+          spaces) does not match "a b".
         """
         given = answer.strip().lower()
         return bool(given) and given == card.back.strip().lower()

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import data_loader
 from data_loader import FlashcardLoadError, load_flashcards
 
 # --------------------------------------------------------------------------
@@ -104,3 +105,30 @@ def test_binary_file_raises_load_error(tmp_path: Path) -> None:
         load_flashcards(path)
 
     assert isinstance(exc_info.value.__cause__, UnicodeDecodeError)
+
+
+# --------------------------------------------------------------------------
+# Code review checklist, finding #5: content that does not fit in memory
+# --------------------------------------------------------------------------
+
+
+def test_out_of_memory_raises_load_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An endless source such as /dev/zero ends in MemoryError while reading.
+
+    Filling the RAM in a test is not an option, so the reader is replaced
+    by one that raises the same error.
+    """
+
+    def out_of_memory(path: str | Path) -> None:
+        raise MemoryError
+
+    monkeypatch.setattr(data_loader, "read_json_file", out_of_memory)
+    path = tmp_path / "huge.json"
+
+    with pytest.raises(FlashcardLoadError, match="too large") as exc_info:
+        load_flashcards(path)
+
+    assert str(path) in str(exc_info.value)
+    assert isinstance(exc_info.value.__cause__, MemoryError)

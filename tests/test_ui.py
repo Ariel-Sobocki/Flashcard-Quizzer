@@ -231,3 +231,53 @@ def test_compact_summary_uses_singular_for_one_question() -> None:
 
     assert "1 question " in summary
     assert "1 questions" not in summary
+
+
+# --------------------------------------------------------------------------- #
+# Review findings (code review checklist)
+# --------------------------------------------------------------------------- #
+
+
+def assert_box_is_aligned(table: str) -> None:
+    """Every line of the box table ends at the same terminal column."""
+    widths = {ui._display_width(line) for line in table.splitlines()}
+    assert len(widths) == 1, table
+
+
+@pytest.mark.parametrize("detailed", [True, False])
+def test_summary_shows_a_multiline_front_on_one_line(detailed: bool) -> None:
+    """Finding #1: a front with a line break or a tab must not split the summary."""
+    stats = make_stats([("line 1\nline 2", False), ("a\tb", False)])
+
+    summary = render_summary(stats, detailed)
+
+    assert "Missed: line 1 line 2, a b" in summary
+    assert "\t" not in summary
+    if not detailed:
+        assert "\n" not in summary
+
+
+def test_detailed_summary_with_a_multiline_front_keeps_the_box() -> None:
+    """Finding #1: the footer stays inside the box (one line per row)."""
+    summary = render_summary(make_stats([("line 1\nline 2", False)]), True)
+
+    assert len(summary.splitlines()) == 8  # 3 borders + 4 rows + footer
+    assert_box_is_aligned(summary)
+
+
+@pytest.mark.parametrize(
+    "front", ["日本語のカード", "ＡＰＩ", "café", "café", "🐍 Python"]
+)
+def test_detailed_summary_aligns_wide_characters(front: str) -> None:
+    """Finding #2: wide (CJK, emoji) and combining characters keep the box."""
+    summary = render_summary(make_stats([(front, False)]), detailed=True)
+
+    assert_box_is_aligned(summary)
+
+
+@pytest.mark.parametrize(
+    ("text", "width"),
+    [("abc", 3), ("日本", 4), ("ＡＰＩ", 6), ("café", 4), ("", 0)],
+)
+def test_display_width_counts_terminal_columns(text: str, width: int) -> None:
+    assert ui._display_width(text) == width

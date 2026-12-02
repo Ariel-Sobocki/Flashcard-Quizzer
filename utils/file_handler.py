@@ -30,6 +30,8 @@ def read_json_file(path: str | Path) -> Any:
         ValueError: If a value cannot be converted, e.g. an integer with
             more than 4300 digits.
         RecursionError: If the JSON is nested too deeply.
+        MemoryError: If the content does not fit in memory (e.g. an endless
+            source such as ``/dev/zero``).
         OSError: For any other I/O error (e.g. a file name that is too long
             or a loop of symbolic links).
 

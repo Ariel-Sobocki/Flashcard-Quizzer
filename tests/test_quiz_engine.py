@@ -108,6 +108,9 @@ def scripted_provider(
         ("Python", "Pyth on", False),
         ("Python", "", False),
         ("Python", "   ", False),
+        # Documented limits of the rule (code review checklist, finding #7).
+        ("Straße", "STRASSE", False),
+        ("Domain Name System", "domain  name system", False),
     ],
 )
 def test_check_answer(back: str, answer: str, expected: bool) -> None:

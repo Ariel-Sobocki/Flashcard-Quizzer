@@ -842,6 +842,61 @@ modes:
 
 ---
 
+### 2026-12-02 - Second pass with code_review_checklist.md: summary table, memory and bidi controls
+
+**Context:** After moving the project to English, run the whole `ai_guidance/code_review_checklist.md` again over the finished app, and fix what it found.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request (translated from Spanish):**
+
+1. "Go through the file code_review_checklist.md and, based on what it says, check my application."
+2. "Yes, fix points 1 and 2 with their tests. And what about the others?"
+3. "Yes, do 5 and 6, and document 7."
+4. "Yes, write the entry in the ai_edit_log."
+
+**AI Response:**
+
+- **Review:** it read the 9 production modules and ran every tool (pytest with coverage, flake8, mypy, black, isort, bandit): all clean, 156 tests and 100% coverage. Then, following the checklist's "Step 3: Testing", it ran the app with edge-case decks in a scratch folder: a `front` with a line break, CJK text, a Unicode right-to-left override, `| head`, `-f /dev/zero` with a memory limit and `-f ""`. It found 7 points, none of them a red flag:
+  1. **Bug:** a `front` with `\n` (allowed by the loader) broke the `--stats` box table, and the compact summary was no longer one line.
+  2. **Bug:** CJK and emoji pushed the table's right border out of place, because the widths were measured with `len()` (characters, not terminal columns).
+  3. The table footer never wraps, so a long list of missed terms makes a very wide table (cosmetic).
+  4. `BrokenPipeError` on stderr with `| head` (already known: finding #5 rejected in step 6).
+  5. `-f /dev/zero` ended in a `MemoryError` traceback instead of an `Error: …` message; a FIFO or `/dev/stdin` waits forever.
+  6. Unicode bidirectional controls (such as U+202E, category `Cf`) passed the filter, which only rejects category `Cc`: a shared deck could show text in a different order than it is stored.
+  7. Answers are compared with `lower()`, not `casefold()` ("STRASSE" does not match "Straße"), and inner spaces must match exactly.
+- It recommended fixing 1, 2, 5 and 6, leaving 3 and 4, and leaving 7 to me (fix or document), and changed nothing until I answered.
+- **Points 1 and 2 (`ui.py`):** `render_summary` turns each run of whitespace in a missed term into one space (`_one_line`), and `_render_table` measures and pads with `_display_width`/`_pad`, which count wide and fullwidth characters as two columns and combining marks as none. 13 new tests in `tests/test_ui.py` check that every line of the box has the same width (CJK, fullwidth, emoji, combining accent, multi-line front) and that the compact summary stays on one line.
+- **Point 5 (`data_loader.py`):** `_read_deck_json` turns `MemoryError` into `FlashcardLoadError("File too large to load: …")`, chained with `from err`. The FIFO case is only documented in the docstring. The test replaces the reader with one that raises `MemoryError`, so it does not fill the RAM.
+- **Point 6 (`data_loader.py`):** a new `BIDI_CONTROL_CHARS` set (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069) is rejected with the existing "forbidden control characters" message. Other `Cf` characters stay allowed: a test loads an emoji built with the zero-width joiner (U+200D).
+- **Point 7 (`quiz_engine.py`):** the docstring of `check_answer` explains both limits, and `test_check_answer` gained the two cases (`"Straße"`/`"STRASSE"` and a double space), so a change to the rule shows up as a failing test.
+- It updated the README and `docs/architecture.md` (new rejection rules and the comparison rule) and the `Raises` list of `read_json_file`.
+
+**Changes Made:**
+
+- I accepted points 1, 2, 5 and 6 as proposed, chose to document point 7 instead of changing the rule, and left points 3 and 4 as they are.
+- **Fixed during the work:** the AI's first version of point 6 wrote the bidirectional characters *literally* into `data_loader.py` and the tests, instead of as `\u…` escapes. bandit flagged it as B613 "trojansource", the very problem the fix was about. It rewrote them as escapes and checked with a grep that no invisible character is left in any `.py` file.
+- **Environment:** the AI missed the existing `.venv` (its first file search skipped it) and installed the tools from `requirements.txt` with `pip install --user` instead. The same `.venv` explains why `bandit -r .` hung for over two minutes: it was scanning the virtual environment. The checks were then run on the project files only.
+
+**Reasoning:**
+
+- **Points 1 and 2:** they are real display bugs reachable with a valid deck; the summary is the last thing the user sees.
+- **Point 5:** a traceback breaks the rule that every load failure is a `FlashcardLoadError`; a FIFO is not worth detecting in a local CLI.
+- **Point 6:** it completes the step 8 rule (a shared deck must not be able to trick the terminal) and is a security item of the checklist. Only the bidi controls are rejected, because rejecting every `Cf` character would also reject valid emoji.
+- **Point 7 documented, not changed:** the comparison rule was agreed and tested in earlier steps (and reviewed again in the first checklist pass); documenting it and pinning it with tests makes the behaviour explicit without changing it.
+- **Points 3 and 4 left:** cosmetic, or already rejected in step 6 for an interactive app.
+
+**Outcome:** 177 of 177 tests green (21 new), 100% line and branch coverage (338 statements, 70 branches). flake8, mypy ("no issues found in 18 source files"), black, isort and bandit at zero. The `--stats` table now stays aligned with multi-line and CJK fronts, `-f /dev/zero` gives `Error: File too large to load: /dev/zero` with exit code 1, and a deck with U+202E is rejected naming the card and the field.
+
+**Lessons Learned:**
+
+- Running the app with unusual inputs found what reading and the tools did not: every tool was green before the review, and both table bugs only showed in real output.
+- A fix can bring back the problem it is fixing: writing invisible characters literally in the source is exactly the Trojan Source risk. Running bandit after the change, not only before, caught it.
+- A filter based on Unicode categories needs to ask which category each threat belongs to: the bidi controls are `Cf`, not `Cc`.
+- Documenting a deliberate limit and pinning it with a test is a valid outcome of a review, as long as the decision is explicit.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 
