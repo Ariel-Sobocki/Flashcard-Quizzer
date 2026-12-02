@@ -54,7 +54,7 @@ def load_flashcards(path: str | Path) -> list[Flashcard]
 
 Expected behavior of `load_flashcards`:
 
-- Accepts a list of `{"front", "back"}` or a `{"cards": [...]}` object. Applies `strip()` to the values.
+- Accepts a list of `{"front", "back"}` or a `{"cards": [...]}` object. Applies `strip()` to the values and puts them in Unicode NFC form, so an accent stored as a letter plus a combining mark (NFD) matches what the user types. Fourth checklist pass, finding #2.
 - Raises `FlashcardLoadError`, never `json.JSONDecodeError` or another low-level exception, when:
   - the file does not exist;
   - the JSON is malformed (the message mentions the line);
@@ -65,6 +65,7 @@ Expected behavior of `load_flashcards`:
   - `front` or `back` is not a string, or is empty or only spaces;
   - `front` or `back` contains control characters (Unicode category `Cc`) other than `\n` and `\t`, after `strip()`: ESC, BEL, CR, DEL, C1 codes, etc. This way a shared deck cannot send sequences to the terminal (clear the screen, change the title). Step 8 global review, finding #3.
   - `front` or `back` contains a Unicode bidirectional control (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069; `BIDI_CONTROL_CHARS`). They are category `Cf`, so the `Cc` check misses them, and they make the terminal show text in a different order than it is stored. Other `Cf` characters, such as the zero-width joiner used in emoji, are allowed. Review with `code_review_checklist.md`, finding #6.
+  - `back` contains a character that cannot be typed as the answer (`_has_untypeable_char`): a `Cf` character other than the zero-width joiner U+200D (zero-width space, soft hyphen, word joiner, U+FEFF...), a line or paragraph separator (`Zl`, `Zp`), or a space other than U+0020 (`Zs`, such as the no-break space). They look like nothing or like a plain space, so the answer could never be matched. `front` is not checked: it is only shown. Third pass with `code_review_checklist.md`, finding #1.
   - the file does not fit in memory (`MemoryError`, e.g. `-f /dev/zero`): "File too large to load". A FIFO or `/dev/stdin` is not detected: reading waits until the writer closes it. Review with `code_review_checklist.md`, finding #5.
   - `back` contains a `\n` (allowed in `front`): the answer is read with `input()`, which reads a single line, so that card could never be answered correctly. Review with `code_review_checklist.md`.
 - Catches specific exceptions and chains them with `raise FlashcardLoadError(...) from err`. No bare `except:` and no `except Exception`. Prints nothing.
@@ -177,6 +178,7 @@ def render_summary(stats: SessionStats, detailed: bool) -> str
     # detailed=False: a single line, e.g. "Summary: 10 questions · 80.0% accuracy · Missed: DNS, TLS"
     #   (singular with 1: "1 question").
     # detailed=True: aligned multi-line table that also includes "Correct answers" and "Incorrect answers".
+    #   At most TABLE_MAX_WIDTH (78) columns: the "Missed:" footer wraps over several lines.
 
 # main.py
 def build_parser() -> argparse.ArgumentParser

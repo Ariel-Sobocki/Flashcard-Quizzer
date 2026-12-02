@@ -20,6 +20,12 @@ RESET = "\033[0m"
 
 EXIT_COMMAND = "exit"
 
+ZERO_WIDTH_JOINER = "\u200d"
+
+# Widest the --stats table may be, in terminal columns, so it fits an
+# 80-column terminal (the same width as the --help text in main.py).
+TABLE_MAX_WIDTH = 78
+
 
 def _detect_color() -> bool:
     """Whether to use colors: only on a terminal and if NO_COLOR is not set."""
@@ -114,20 +120,63 @@ def _render_table(rows: list[tuple[str, str]], footer: str) -> str:
 
     Widths are measured in terminal columns (see ``_display_width``), so
     wide characters such as CJK do not push the right border out of place.
+    The footer widens the table up to ``TABLE_MAX_WIDTH`` columns and wraps
+    over several lines past that; the rows are never wrapped.
     """
     label_width = max(_display_width(label) for label, _ in rows)
     value_width = max(_display_width(value) for _, value in rows)
-    # The footer spans both columns (and the separator between them).
-    value_width = max(value_width, _display_width(footer) - label_width - 3)
-    footer_width = label_width + value_width + 3
+    # The footer spans both columns and the " │ " between them (3 columns);
+    # "│ " and " │" around it take 4 more.
+    rows_width = label_width + value_width + 3
+    footer_width = max(rows_width, min(_display_width(footer), TABLE_MAX_WIDTH - 4))
+    value_width = footer_width - label_width - 3
 
     lines = [f"┌{'─' * (label_width + 2)}┬{'─' * (value_width + 2)}┐"]
     for label, value in rows:
         lines.append(f"│ {_pad(label, label_width)} │ {_pad(value, value_width)} │")
     lines.append(f"├{'─' * (label_width + 2)}┴{'─' * (value_width + 2)}┤")
-    lines.append(f"│ {_pad(footer, footer_width)} │")
+    for footer_line in _wrap(footer, footer_width):
+        lines.append(f"│ {_pad(footer_line, footer_width)} │")
     lines.append(f"└{'─' * (footer_width + 2)}┘")
     return "\n".join(lines)
+
+
+def _wrap(text: str, width: int) -> list[str]:
+    """Split ``text`` into lines of at most ``width`` terminal columns.
+
+    Lines break at spaces. A word wider than ``width`` (a very long term) is
+    cut where the columns run out. ``text`` must be a single line, and
+    ``width`` must fit any character (2 columns); the summary table is
+    always wider than that.
+    """
+    lines: list[str] = []
+    line = ""
+    for word in text.split(" "):
+        candidate = f"{line} {word}" if line else word
+        if _display_width(candidate) <= width:
+            line = candidate
+            continue
+        if line:
+            lines.append(line)
+        while _display_width(word) > width:
+            head = _fit(word, width)
+            lines.append(head)
+            word = word[len(head) :]
+        line = word
+    lines.append(line)
+    return lines
+
+
+def _fit(text: str, width: int) -> str:
+    """Return the longest start of ``text`` that fits in ``width`` columns.
+
+    Zero-width characters (accents, joiners) stay with the character before
+    them, because adding them does not make the start any wider.
+    """
+    end = 0
+    while end < len(text) and _display_width(text[: end + 1]) <= width:
+        end += 1
+    return text[:end]
 
 
 def _one_line(text: str) -> str:
@@ -138,13 +187,23 @@ def _one_line(text: str) -> str:
 def _display_width(text: str) -> int:
     """Number of terminal columns ``text`` takes.
 
-    Wide and fullwidth characters (CJK, most emoji) take two columns and
-    combining marks take none; everything else takes one. This is an
-    approximation of what terminals do, enough to align the summary table.
+    Wide and fullwidth characters (CJK, most emoji) take two columns. Marks
+    (``Mn``, ``Me``) and format characters (``Cf``) take none, and so does
+    the character right after a zero-width joiner, because terminals draw
+    a sequence such as the technologist emoji as a single emoji. Everything
+    else takes one column. This is an approximation of what terminals do,
+    enough to align the summary table.
     """
     width = 0
+    after_joiner = False
     for char in text:
-        if unicodedata.combining(char):
+        if after_joiner:
+            after_joiner = False
+            continue
+        if char == ZERO_WIDTH_JOINER:
+            after_joiner = True
+            continue
+        if unicodedata.category(char) in ("Mn", "Me", "Cf"):
             continue
         width += 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
     return width

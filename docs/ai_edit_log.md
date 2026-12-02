@@ -897,6 +897,97 @@ modes:
 
 ---
 
+### 2026-12-02 - Third pass with code_review_checklist.md: untypeable answers and emoji width
+
+**Context:** Run `ai_guidance/code_review_checklist.md` a third time over the finished app, after the fixes of the second pass, and fix what it found.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request (translated from Spanish):**
+
+1. "Following what code_review_checklist contains, do a review."
+2. "Can you give me the answer in Spanish, please?"
+3. "Yes, fix 1 with option (a), and 2."
+4. "Yes, write the entry in the ai_edit_log."
+
+**AI Response:**
+
+- **Review:** it read the 9 production modules and ran every tool (pytest with coverage, flake8, mypy, black, isort, bandit): all clean, 177 tests and 100% coverage. Following "Step 3: Testing", it ran the app with edge-case decks in a scratch folder (BOM, `| head`, a console without UTF-8, invisible characters, emoji built with the zero-width joiner). Before reporting, it read this log so as not to reopen points already decided (BOM, `BrokenPipeError`, `UnicodeEncodeError`, the footer that does not wrap, `lower()` vs `casefold()`, the `"exit"` card): it re-checked them, saw that they still behave as recorded, and listed them apart. It found 2 new points, none of them a red flag:
+  1. **Bug (medium, section 1, input/output):** a `back` with a no-break space, a zero-width space, a soft hyphen, a word joiner, U+FEFF or U+2028 looks the same on screen as plain text, but what the user types never matches it. The user sees "Incorrect. The answer was: New York" after typing exactly "New York". This happens easily when a deck is copied from a web page or Word, and it is the same risk the bidi filter covers ("show one answer and expect another"). Two options: (a) reject those characters in `back` in the loader, without touching the matching rule; (b) normalise both sides in `check_answer` (NFKC, drop `Cf`), which changes a rule already agreed and pinned with tests. It recommended (a).
+  2. **Bug (low, cosmetic, section 1, edge cases):** `_display_width` only skipped characters with a non-zero `unicodedata.combining()`. The zero-width joiner (U+200D, `Cf`) and VS16 (U+FE0F) both return 0 there, so `👨‍👩‍👧` measured 8 columns while the terminal draws 2, and the right border of the `--stats` table moved. The loader itself accepts `👩‍💻`, so a valid deck could trigger it.
+- Verdict "acceptable"; it changed nothing until I answered.
+- **Point 1 (`data_loader.py`), test first:** 8 rejection cases (no-break space, narrow no-break space, zero-width space, soft hyphen, word joiner, U+FEFF, U+2028, U+2029) and 4 "allowed" cases (no-break space and zero-width space in `front`, a ZWJ emoji in `back`, a tab and a space in `back`) in `tests/test_flashcard_loader.py`. The 8 rejection cases failed; the 4 allowed ones already passed and stay as guards. Fix: a new `_has_untypeable_char` checks only `back` and rejects `Cf` characters other than `ZERO_WIDTH_JOINER`, `Zl` and `Zp`, and every `Zs` space other than U+0020. The message names the card and the field: `"back" contains an invisible character or a special space that cannot be typed as the answer`.
+- **Point 2 (`ui.py`), test first:** 4 width cases in `tests/test_ui.py` (technologist emoji → 2, family emoji → 2, zero-width space → no extra column, enclosing mark → none), all failing first. Fix: `_display_width` gives 0 columns to `Mn`, `Me` and `Cf` characters and to the character right after a zero-width joiner.
+- It added the new rule to the rejection lists of the README and `docs/architecture.md`.
+
+**Changes Made:**
+
+- I accepted point 1 with option (a) and point 2 as proposed.
+- **Fixed during the work:** one of the AI's scripted replacements in `data_loader.py` did not match the source text, so the helper and the docstring were added but the check itself was not. The 8 new loader tests stayed red after "the fix", which showed it at once; the AI added the missing check with an exact edit and re-ran everything.
+- The AI wrote every invisible character in code and tests as `\u…` escapes (the lesson of the second pass) and checked with a grep that none is written literally.
+
+**Reasoning:**
+
+- **Point 1, option (a):** it is a real bug reachable with a valid deck, and the user cannot tell why their answer is wrong. Rejecting at load time gives a clear message to whoever wrote the deck and keeps `check_answer` as simple as agreed and documented in the second pass. Only `back` is checked because `front` is only shown. The zero-width joiner stays allowed because emoji keyboards insert it.
+- **Point 2:** a cheap fix to a display bug the loader itself allows. An exact width would need the `wcwidth` dependency, which is not worth it for the summary table.
+- **Not reopened:** the points already decided in earlier passes, because their behaviour has not changed and the reasons recorded then still apply.
+
+**Outcome:** 193 of 193 tests green (16 new), 100% line and branch coverage (357 statements, 82 branches). flake8, mypy ("no issues found in 18 source files"), black, isort and bandit at zero. The three decks in `data/` still load. A deck whose `back` is `"New York"` gives `Error: … in the card at index 0, "back" contains an invisible character or a special space that cannot be typed as the answer` with exit code 1, and the `--stats` table with `👨‍👩‍👧` in a missed term stays aligned. Known limits, left as they are: the ideographic space U+3000, which Japanese keyboards can type, is now rejected in `back`, and widths are still approximate (`❤️` with VS16 counts 1 column, while some terminals draw 2).
+
+**Lessons Learned:**
+
+- Reading the log before reviewing avoids reopening decisions already made: the review spent its time on new cases instead of re-arguing old ones.
+- A security rule can hide a usability bug of the same kind: the bidi filter was about "what you see is not what is stored", and invisible spaces are the same problem for the answer.
+- Tests written first also check the fix itself: a replacement that silently did not apply was caught because the tests stayed red.
+- Unicode needs to be checked category by category: `combining()` returns 0 for characters that still take no columns, such as the zero-width joiner and VS16.
+
+---
+
+### 2026-12-02 - Fourth pass with code_review_checklist.md: table width and NFD accents
+
+**Context:** Run `ai_guidance/code_review_checklist.md` a fourth time over the finished app and fix what it found.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request (translated from Spanish):**
+
+1. "Following what code_review_checklist contains, do a review."
+2. "Yes, fix problems 1 and 2."
+3. Answers to the AI's question about earlier decisions: "Fix it" for the table footer, "Normalize on load" for the NFD accents.
+4. "But a teacher will surely read the code: should it be there or not?" and then "Yes, do it."
+
+**AI Response:**
+
+- **Review:** it read the 9 production modules and ran every tool: 193 tests, 100% coverage, flake8, mypy, black, isort and bandit all clean. It ran the app and tried edge cases in a scratch folder (BOM, NFD accent, a long list of missed terms, duplicate JSON keys, `{"cards": true}`, the mode registry). It reported 2 problems and 5 minor details, with the verdict "acceptable":
+  1. The `--stats` table keeps every missed term on one footer line: with only 2 missed questions from `data/python_basics.json` it was already 100 columns wide, and with 30 it reached 480, so the box breaks in an 80-column terminal.
+  2. A `back` stored in NFD form ("e" + U+0301) looks like "é" but never matches the "é" (NFC) that keyboards type.
+- **Mistake of the AI:** unlike the third pass, it did not read this log before reviewing. When I asked it to fix both points it read the log first, saw that both had already been decided (point 1 was finding #3 of the second pass, left as cosmetic; point 2 was left in the final review so as not to change the comparison rule) and asked me before changing anything, offering to keep each decision.
+- **Point 1 (`ui.py`), tests first:** 7 new tests in `tests/test_ui.py` (a list of 30 long terms, a 200-character term, a short footer that must stay on one line, and 4 cases of the new `_wrap`). 6 failed first; the short-footer one already passed and stays as a guard. Fix: a `TABLE_MAX_WIDTH = 78` constant (the same width as `--help`). The footer can widen the table up to that width; past it, `_wrap` splits it at spaces, measuring terminal columns with `_display_width`. A word wider than a line is cut by `_fit`, which never splits a wide character and keeps an accent with its letter.
+- **Point 2 (`data_loader.py`), tests first:** 3 new tests in `tests/test_flashcard_loader.py` (NFD in `front`, NFD in `back`, and `check_answer` accepting "é" for a `back` loaded in NFD), all failing first. Fix: `_validate_card` applies `unicodedata.normalize("NFC", …)` to both values after `strip()`. `check_answer` and its documented rule do not change.
+- It updated the README and `docs/architecture.md`.
+
+**Changes Made:**
+
+- I reversed both earlier decisions, with the options the AI recommended.
+- **Invisible characters in earlier tests:** the same scan showed that 17 lines of earlier tests (`tests/test_flashcard_loader.py` lines 315-322 and 348-351, `tests/test_ui.py` lines 269-292) still had invisible characters written literally (no-break spaces, zero-width spaces, joiners, combining marks), although the third-pass entry says they were written as escapes. bandit did not flag them because B613 only looks for bidi controls. I asked whether it should stay, since a teacher will read the code; the AI recommended fixing it and I agreed. It rewrote every one as a `\u…` escape with a script that checked, file by file, that Python parses the new file into exactly the same syntax tree (AST) as the old one, so every test still checks the same strings. A new scan by Unicode category finds none left in any `.py` file.
+- **Fixed during the work:** the tool the AI uses to write files turned the `́` escapes of the new tests into the real combining accent, the same Trojan Source risk as in the second pass. A scan of every `.py` file by Unicode category showed it, and the AI rewrote its 3 lines as escapes.
+
+**Reasoning:**
+
+- **Point 1 reversed:** in the second pass it looked cosmetic and rare, but two missed questions with ordinary fronts are enough to break the table. The fix only touches `ui.py`, and the table stays as it was when the footer is short.
+- **Point 2 on load, not on compare:** it follows the reasoning of the final review ("the problem is in the deck, not in the answer"). Normalizing once when the deck is loaded keeps `check_answer` as agreed, pinned by its tests. NFC, not NFKC, so fullwidth letters such as "ＡＰＩ" are not changed.
+
+**Outcome:** 203 of 203 tests green (10 new), 100% line and branch coverage (382 statements, 94 branches). flake8, mypy, black, isort and bandit at zero, and the three decks in `data/` still load (10, 8 and 15 cards). With 2 missed terms the `--stats` table is now 78 columns wide and the footer takes two lines. Left as they were: the 5 minor details of the review (BOM, duplicate JSON keys, the repeated `strip()` in `_validate_card`, `register("")`, an empty answer counting as a miss).
+
+**Lessons Learned:**
+
+- Reading the log before reviewing is part of the review, not an extra step: skipping it made the AI report two points that had already been decided as if they were new.
+- An earlier decision may be worth reversing when new evidence appears (here, how little it takes to break the table), as long as the reversal is explicit and recorded.
+- Checking source files after every change, and not only trusting the text that was asked for, matters with invisible characters: a tool on the way can change what is written.
+- A log entry is a claim that can be checked: the third-pass entry said "no invisible character is written literally", and a scan showed it was not true. Verifying claims with a tool, not by reading, is what found it.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 

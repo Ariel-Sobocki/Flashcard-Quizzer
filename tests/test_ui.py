@@ -266,7 +266,7 @@ def test_detailed_summary_with_a_multiline_front_keeps_the_box() -> None:
 
 
 @pytest.mark.parametrize(
-    "front", ["日本語のカード", "ＡＰＩ", "café", "café", "🐍 Python"]
+    "front", ["日本語のカード", "ＡＰＩ", "café", "cafe\u0301", "🐍 Python"]
 )
 def test_detailed_summary_aligns_wide_characters(front: str) -> None:
     """Finding #2: wide (CJK, emoji) and combining characters keep the box."""
@@ -277,7 +277,84 @@ def test_detailed_summary_aligns_wide_characters(front: str) -> None:
 
 @pytest.mark.parametrize(
     ("text", "width"),
-    [("abc", 3), ("日本", 4), ("ＡＰＩ", 6), ("café", 4), ("", 0)],
+    [("abc", 3), ("日本", 4), ("ＡＰＩ", 6), ("cafe\u0301", 4), ("", 0)],
 )
 def test_display_width_counts_terminal_columns(text: str, width: int) -> None:
     assert ui._display_width(text) == width
+
+
+@pytest.mark.parametrize(
+    ("text", "width"),
+    [
+        pytest.param("\U0001f469\u200d\U0001f4bb", 2, id="zwj-technologist"),
+        pytest.param("\U0001f468\u200d\U0001f469\u200d\U0001f467", 2, id="zwj-family"),
+        pytest.param("a\u200bb", 2, id="zero-width-space"),
+        pytest.param("x\u20dd", 1, id="enclosing-mark"),
+    ],
+)
+def test_display_width_ignores_zero_width_characters(text: str, width: int) -> None:
+    """Third checklist pass, finding #2: ZWJ sequences take one emoji's columns."""
+    assert ui._display_width(text) == width
+
+
+# --------------------------------------------------------------------------- #
+# Review findings (fourth checklist pass)
+# --------------------------------------------------------------------------- #
+
+
+def footer_text(table: str) -> str:
+    """Return the footer of a box table, its lines joined with a space."""
+    lines = table.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("├")) + 1
+    return " ".join(line[2:-2].rstrip() for line in lines[start:-1])
+
+
+def test_detailed_summary_wraps_a_long_missed_list() -> None:
+    """Fourth checklist pass, finding #1: the table fits 80 columns.
+
+    The footer used to keep every missed term on one line, so two long
+    fronts already made the table 100 columns wide.
+    """
+    fronts = [f"Which keyword is number {i} in this deck?" for i in range(30)]
+    stats = make_stats([(front, False) for front in fronts])
+
+    summary = render_summary(stats, detailed=True)
+
+    assert_box_is_aligned(summary)
+    assert ui._display_width(summary.splitlines()[0]) <= ui.TABLE_MAX_WIDTH
+    assert footer_text(summary) == "Missed: " + ", ".join(fronts)
+
+
+def test_detailed_summary_cuts_a_term_wider_than_the_table() -> None:
+    """Fourth checklist pass, finding #1: a word too long for a line is cut."""
+    front = "x" * 200
+    summary = render_summary(make_stats([(front, False)]), detailed=True)
+
+    assert_box_is_aligned(summary)
+    assert ui._display_width(summary.splitlines()[0]) <= ui.TABLE_MAX_WIDTH
+    assert front in footer_text(summary).replace(" ", "")
+
+
+def test_detailed_summary_keeps_a_short_footer_on_one_line() -> None:
+    """Fourth checklist pass, finding #1: a short footer does not wrap."""
+    summary = render_summary(make_stats([("DNS", False)]), detailed=True)
+
+    assert len(summary.splitlines()) == 8  # 3 borders + 4 rows + footer
+    assert footer_text(summary) == "Missed: DNS"
+
+
+@pytest.mark.parametrize(
+    ("text", "width", "lines"),
+    [
+        pytest.param("a bb ccc", 4, ["a bb", "ccc"], id="breaks-at-spaces"),
+        pytest.param(
+            "abcdefg h", 3, ["abc", "def", "g h"], id="cuts-a-long-first-word"
+        ),
+        pytest.param("日本語", 5, ["日本", "語"], id="never-splits-a-wide-char"),
+        pytest.param("cafe\u0301s", 4, ["cafe\u0301", "s"], id="keeps-accent"),
+    ],
+)
+def test_wrap_measures_terminal_columns(
+    text: str, width: int, lines: list[str]
+) -> None:
+    assert ui._wrap(text, width) == lines

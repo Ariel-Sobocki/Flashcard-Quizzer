@@ -117,7 +117,7 @@ $ python main.py -f data/glossary.json --stats
 └───────────────────────────┘
 ```
 
-If you missed none, it says `Missed: none`.
+If you missed none, it says `Missed: none`. A long list of missed terms wraps over several lines, so the table never gets wider than 78 columns.
 
 **Why the summary is always shown and `--stats` only expands it.** The specification asks that every quiz end with the total, the accuracy percentage and the missed terms, and separately asks for a `--stats` flag without saying what it does. If the statistics appeared only with `--stats`, the basic command (`python main.py -m adaptive -f data/python_basics.json`) would not show what the specification requires. If they always appeared the same way, the flag would do nothing. So:
 
@@ -150,7 +150,7 @@ A deck is a UTF-8 JSON file. Two layouts are accepted.
 }
 ```
 
-`front` is what is asked and `back` is the expected answer. Leading and trailing spaces are stripped from both. The program rejects the deck with a clear message, without a traceback, when:
+`front` is what is asked and `back` is the expected answer. Leading and trailing spaces are stripped from both, and accented letters are stored in their usual (NFC) form, so an answer typed with an accent matches. The program rejects the deck with a clear message, without a traceback, when:
 
 - the file does not exist, cannot be read or is not valid UTF-8;
 - the JSON is malformed (the message gives the line and column);
@@ -159,6 +159,7 @@ A deck is a UTF-8 JSON file. Two layouts are accepted.
 - `front` or `back` is not text, is empty or has only spaces;
 - `front` or `back` contains control characters other than newline and tab. This way, a deck someone shares with you cannot send sequences to the terminal, such as clearing the screen or changing the window title;
 - `front` or `back` contains Unicode bidirectional controls (such as U+202E), which would make the terminal show the text in a different order than it is stored;
+- `back` contains an invisible character (such as a zero-width space or a soft hyphen) or a space other than the normal one (such as a no-break space). They look like nothing or like a plain space, so you would see the right answer and never be able to type it. The zero-width joiner used in emoji is allowed;
 - the file is too large to fit in memory;
 - `back` contains a line break (allowed in `front`): the answer is typed on a single line, so that card could never be answered correctly.
 

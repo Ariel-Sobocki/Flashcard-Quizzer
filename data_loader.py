@@ -34,6 +34,10 @@ BIDI_CONTROL_CHARS = frozenset(
     "\u2066\u2067\u2068\u2069"  # LRI, RLI, FSI, PDI
 )
 
+# The zero-width joiner (U+200D, category Cf) is allowed in ``back``: emoji
+# keyboards insert it to build emoji such as the technologist.
+ZERO_WIDTH_JOINER = "\u200d"
+
 
 class FlashcardLoadError(Exception):
     """Raised when a deck cannot be read or is not a valid deck."""
@@ -46,7 +50,8 @@ def load_flashcards(path: str | Path) -> list[Flashcard]:
         path: Path to a JSON file with a list of cards or ``{"cards": [...]}``.
 
     Returns:
-        The cards in file order, with ``front`` and ``back`` stripped.
+        The cards in file order, with ``front`` and ``back`` stripped and
+        in Unicode NFC form.
 
     Raises:
         FlashcardLoadError: If the file cannot be read, is not valid JSON,
@@ -132,7 +137,9 @@ def _extract_card_list(data: Any, source: str | Path) -> list[Any]:
 
 
 def _validate_card(raw: Any, index: int, source: str | Path) -> Flashcard:
-    """Validate one raw card and build a ``Flashcard`` with stripped values.
+    """Validate one raw card and build a ``Flashcard`` with clean values.
+
+    The values are stripped and put in Unicode NFC form.
 
     Args:
         raw: The card as parsed from JSON.
@@ -145,7 +152,8 @@ def _validate_card(raw: Any, index: int, source: str | Path) -> Flashcard:
             a control character other than newline and tab or a Unicode
             bidirectional control (after stripping the surrounding
             whitespace), or ``back`` contains a newline (the answer is
-            typed on a single line).
+            typed on a single line) or a character that cannot be typed
+            (see ``_has_untypeable_char``).
     """
     if not isinstance(raw, dict):
         raise FlashcardLoadError(
@@ -174,7 +182,19 @@ def _validate_card(raw: Any, index: int, source: str | Path) -> Flashcard:
             f'{source}: in the card at index {index}, "back" contains a line '
             "break, but answers are typed on a single line"
         )
-    return Flashcard(front=raw["front"].strip(), back=raw["back"].strip())
+    if _has_untypeable_char(raw["back"].strip()):
+        raise FlashcardLoadError(
+            f'{source}: in the card at index {index}, "back" contains an '
+            "invisible character or a special space that cannot be typed as "
+            "the answer"
+        )
+    # NFC joins a letter and its combining accent into one character, the
+    # form keyboards type: an answer stored as "e" + U+0301 would otherwise
+    # look like "é" and never match it.
+    return Flashcard(
+        front=unicodedata.normalize("NFC", raw["front"].strip()),
+        back=unicodedata.normalize("NFC", raw["back"].strip()),
+    )
 
 
 def _has_forbidden_control_char(text: str) -> bool:
@@ -188,3 +208,21 @@ def _has_forbidden_control_char(text: str) -> bool:
         or char in BIDI_CONTROL_CHARS
         for char in text
     )
+
+
+def _has_untypeable_char(text: str) -> bool:
+    """Whether ``text`` has a character the user cannot type as the answer.
+
+    These characters look like nothing or like a plain space, so the user
+    would see the right answer and still never match it: format characters
+    (``Cf``, such as the zero-width space or the soft hyphen) except
+    ``ZERO_WIDTH_JOINER``, line and paragraph separators (``Zl``, ``Zp``) and
+    any space other than U+0020 (``Zs``, such as the no-break space).
+    """
+    for char in text:
+        category = unicodedata.category(char)
+        if category == "Cf" and char != ZERO_WIDTH_JOINER:
+            return True
+        if category in ("Zl", "Zp") or (category == "Zs" and char != " "):
+            return True
+    return False

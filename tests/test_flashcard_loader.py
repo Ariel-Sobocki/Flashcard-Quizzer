@@ -16,6 +16,7 @@ import pytest
 
 from data_loader import FlashcardLoadError, load_flashcards
 from models import Flashcard
+from quiz_engine import QuizEngine
 from utils.file_handler import read_json_file
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -306,3 +307,85 @@ def test_other_format_characters_are_allowed(tmp_path: Path) -> None:
     assert load_flashcards(path) == [
         Flashcard(front=card["front"], back="technologist")
     ]
+
+
+@pytest.mark.parametrize(
+    "back",
+    [
+        pytest.param("New\u00a0York", id="no-break-space"),
+        pytest.param("New\u202fYork", id="narrow-no-break-space"),
+        pytest.param("ab\u200bc", id="zero-width-space"),
+        pytest.param("data\u00adbase", id="soft-hyphen"),
+        pytest.param("a\u2060b", id="word-joiner"),
+        pytest.param("a\ufeffb", id="zero-width-no-break-space"),
+        pytest.param("a\u2028b", id="line-separator"),
+        pytest.param("a\u2029b", id="paragraph-separator"),
+    ],
+)
+def test_back_with_untypeable_characters_is_rejected(tmp_path: Path, back: str) -> None:
+    """Third checklist pass, finding #1: the answer must be typeable.
+
+    These characters look like nothing or like a plain space on screen, so
+    the user would see the right answer and still never match it.
+    """
+    path = write_deck(
+        tmp_path,
+        json.dumps([{"front": "OK", "back": "ok"}, {"front": "Q", "back": back}]),
+    )
+
+    with pytest.raises(FlashcardLoadError) as exc_info:
+        load_flashcards(path)
+
+    message = str(exc_info.value)
+    assert "index 1" in message
+    assert '"back"' in message
+    assert "cannot be typed" in message
+
+
+@pytest.mark.parametrize(
+    "card",
+    [
+        pytest.param({"front": "New\u00a0York?", "back": "yes"}, id="nbsp-in-front"),
+        pytest.param({"front": "a\u200bb", "back": "ab"}, id="zwsp-in-front"),
+        pytest.param(
+            {"front": "Coder emoji", "back": "\U0001f469\u200d\U0001f4bb"},
+            id="zwj-emoji-in-back",
+        ),
+        pytest.param({"front": "Q", "back": "a\tb c"}, id="tab-and-space-in-back"),
+    ],
+)
+def test_typeable_back_and_any_front_are_allowed(
+    tmp_path: Path, card: dict[str, str]
+) -> None:
+    """Third checklist pass, finding #1: only ``back`` is checked.
+
+    ``front`` is only shown, and the zero-width joiner stays allowed in
+    ``back`` because emoji keyboards insert it.
+    """
+    path = write_deck(tmp_path, json.dumps([card]))
+
+    assert load_flashcards(path) == [Flashcard(front=card["front"], back=card["back"])]
+
+
+@pytest.mark.parametrize("field", ["front", "back"])
+def test_values_are_normalized_to_nfc(tmp_path: Path, field: str) -> None:
+    """Fourth checklist pass, finding #2: an accent stored in NFD form.
+
+    "e" followed by a combining acute accent (NFD) looks like "é" (NFC), the
+    form keyboards type, but compares as a different string.
+    """
+    card = {"front": "Q", "back": "A", field: "cafe\u0301"}
+    path = write_deck(tmp_path, json.dumps([card]))
+
+    loaded = load_flashcards(path)[0]
+
+    assert getattr(loaded, field) == "café"
+
+
+def test_nfd_back_matches_a_typed_nfc_answer(tmp_path: Path) -> None:
+    """Fourth checklist pass, finding #2: the typed answer now matches."""
+    path = write_deck(tmp_path, json.dumps([{"front": "Q", "back": "cafe\u0301"}]))
+
+    card = load_flashcards(path)[0]
+
+    assert QuizEngine.check_answer(card, "café")
