@@ -66,6 +66,7 @@ Comportamiento esperado de `load_flashcards`:
   - a una carta le falta `front` o `back` (el mensaje menciona el índice de la carta, **empezando en 0** como en Python: la tercera carta es el índice 2);
   - `front` o `back` no es un string, o está vacío o tiene solo espacios;
   - `front` o `back` tiene caracteres de control (categoría Unicode `Cc`) distintos de `\n` y `\t`, después del `strip()`: ESC, BEL, CR, DEL, códigos C1, etc. Así un mazo compartido no puede mandar secuencias a la terminal (borrar la pantalla, cambiar el título). Revisión global del paso 8, hallazgo #3.
+  - `back` tiene un `\n` (en `front` se permite): la respuesta se lee con `input()`, que lee una sola línea, así que esa tarjeta nunca se podría acertar. Revisión con `code_review_checklist.md`.
 - Captura excepciones específicas y las encadena con `raise FlashcardLoadError(...) from err`. Nada de `except:` desnudo ni `except Exception`. No imprime nada.
 
 ### `quiz_engine.py`: Strategy (paso 3)

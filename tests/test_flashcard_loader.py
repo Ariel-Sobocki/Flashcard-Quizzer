@@ -214,6 +214,24 @@ def test_newline_and_tab_inside_a_card_are_allowed(tmp_path: Path) -> None:
     assert load_flashcards(path) == [Flashcard(front=card["front"], back=card["back"])]
 
 
+def test_newline_inside_back_is_rejected(tmp_path: Path) -> None:
+    """Checklist review: the answer is read with input(), one line only.
+
+    A ``back`` with a line break could never be answered correctly, so the
+    deck is rejected when it loads, naming the card and the field.
+    """
+    cards = [{"front": "OK", "back": "ok"}, {"front": "Q", "back": "línea 1\nlínea 2"}]
+    path = write_deck(tmp_path, json.dumps(cards))
+
+    with pytest.raises(FlashcardLoadError) as exc_info:
+        load_flashcards(path)
+
+    message = str(exc_info.value)
+    assert "índice 1" in message
+    assert '"back"' in message
+    assert "salto de línea" in message
+
+
 # --------------------------------------------------------------------------
 # utils/file_handler.py
 # --------------------------------------------------------------------------

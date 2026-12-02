@@ -158,6 +158,7 @@ Un mazo es un archivo JSON en UTF-8. Se aceptan dos formatos.
 - una tarjeta no es un objeto, o le falta `front` o `back` (el mensaje dice el índice de la tarjeta, empezando en 0);
 - `front` o `back` no es texto, está vacío o tiene solo espacios;
 - `front` o `back` tiene caracteres de control distintos de salto de línea y tabulación. Así, un mazo que alguien te comparte no puede mandar secuencias a la terminal, como borrar la pantalla o cambiar el título de la ventana.
+- `back` tiene un salto de línea (en `front` sí se permite): la respuesta se escribe en una sola línea, así que esa tarjeta nunca se podría acertar.
 
 ### Mazos incluidos
 

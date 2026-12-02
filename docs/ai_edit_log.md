@@ -741,6 +741,58 @@ modos:
 
 ---
 
+### 2026-12-02 - Revisión final con code_review_checklist.md
+
+**Context:** Con la app terminada, recorrer `ai_guidance/code_review_checklist.md` completo (preguntas previas, secciones 1 a 8, señales de alerta y problemas típicos del código de IA) sobre todo el proyecto, para ver si quedaba algo que las revisiones por paso no hubieran detectado.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request:**
+
+1. "¿Podemos recorrer el archivo code_review_checklist.md e ir chequeando todos los aspectos que marca en la aplicación que acabamos de realizar?"
+2. "Aplicá el punto 1 y registralo en el log."
+
+**AI Response:**
+
+- **Revisión:** releyó los 8 módulos de producción y, en lugar de responder solo leyendo, probó en una carpeta temporal lo que ninguna revisión anterior había probado:
+  - una tarjeta con `\n` en `back`;
+  - la comparación de respuestas con doble espacio, `ß` frente a `SS` y una tilde en forma NFD;
+  - `| head` y `PYTHONIOENCODING=ascii`;
+  - 100.000 tarjetas en modo adaptive fallando todo (carga en 0,44 s, 300.000 preguntas en 0,92 s, y termina);
+  - `-f ""` y `-f /dev/null`;
+  - un grep de `eval`, `pickle`, `subprocess`, credenciales y `print`/`input` en el motor.
+- **Resultado:** casi todo el checklist en ✅, sin señales de alerta. Encontró:
+  - **Nuevo (bajo):** el loader acepta `\n` dentro de `back` (la regla de caracteres de control del paso 8 lo permite), pero la respuesta se lee con `input()`, que lee una sola línea. Esa tarjeta nunca se puede acertar: lo confirmó con una partida, que la cuenta siempre como fallada.
+  - **Detalles de comparación:** `Load  Balancer` con doble espacio y una tilde en NFD no coinciden con la respuesta. No es un bug: la regla acordada solo ignora mayúsculas y los espacios de los extremos.
+  - **Ya conocidos:** `UnicodeEncodeError` con una consola `ascii` y el código 120 con `| head` (sin traceback), que son los #4 y #5 rechazados en el paso 6; `max_rounds` no configurable desde el CLI, que la consigna no pide.
+  - Propuso dos arreglos para el `\n`: rechazarlo en `back` desde el loader (recomendado, cambio mínimo) o normalizar todos los espacios al comparar (resuelve también el doble espacio, pero cambia la regla de comparación).
+- **Arreglo (punto 1):**
+  - **RED:** agregó `test_newline_inside_back_is_rejected` en tests/test_flashcard_loader.py: un mazo con la tarjeta del índice 1 con `"línea 1\nlínea 2"` en `back` tiene que dar `FlashcardLoadError` con "índice 1", `"back"` y "salto de línea". Falló con `DID NOT RAISE FlashcardLoadError`.
+  - **GREEN:** `_validate_card` rechaza un `\n` en `back` después del `strip()`, con el mensaje `en la carta en el índice N, "back" tiene un salto de línea y la respuesta se escribe en una sola línea`, y actualizó el docstring.
+  - `test_newline_and_tab_inside_a_card_are_allowed` sigue pasando sin cambios: `front` puede tener `\n` (la pregunta se muestra en varias líneas) y `back` puede tener `\t`.
+  - Agregó la regla a la lista de validaciones del README y de `docs/architecture.md`.
+
+**Changes Made:**
+
+- Apliqué solo el punto 1, con la opción recomendada (rechazar en el loader).
+- Dejé la regla de comparación como está (doble espacio y NFD) y mantuve los rechazos del paso 6.
+
+**Reasoning:**
+
+- **Rechazar al cargar y no normalizar al comparar:** el problema es del mazo, no de la respuesta. Avisarlo al cargar, con el índice y el campo, le dice al autor del mazo qué corregir; normalizar al comparar cambiaría una regla que ya estaba acordada y testeada.
+- **Solo en `back`:** en `front` un salto de línea no molesta, porque solo se muestra.
+- **Sección 1 del checklist (casos límite):** una tarjeta imposible de acertar es un error de correctitud aunque ningún test falle; la regla del paso 8 miraba la seguridad de la terminal, no si la respuesta se puede escribir.
+
+**Outcome:** 156 de 156 tests en verde y cobertura de 100% (322 sentencias y 66 ramas). flake8, mypy ("no issues found in 18 source files"), bandit ("No issues identified"), black e isort en cero. El mazo con `\n` en `back` ahora da `Error: …: en la carta en el índice 0, "back" tiene un salto de línea y la respuesta se escribe en una sola línea` con código 1, y los tres mazos de `data/` siguen cargando (10, 8 y 15 tarjetas).
+
+**Lessons Learned:**
+
+- Una regla pensada para un riesgo (la seguridad de la terminal en el paso 8) puede dejar pasar otro problema distinto. Conviene preguntarse qué permite una regla, no solo qué bloquea.
+- Una revisión final con el checklist completo vale la pena aunque cada paso ya se haya revisado: este caso surge de cómo encajan el loader y la UI, no de un módulo solo.
+- Probar los ítems del checklist con entradas concretas, en vez de marcarlos leyendo, fue lo que encontró el problema.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 

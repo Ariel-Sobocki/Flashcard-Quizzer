@@ -122,9 +122,10 @@ def _validate_card(raw: Any, index: int, source: str | Path) -> Flashcard:
 
     Raises:
         FlashcardLoadError: If the card is not an object, lacks ``front`` or
-            ``back``, one of them is not a non-empty string, or it contains
+            ``back``, one of them is not a non-empty string, it contains
             a control character other than newline and tab (after
-            stripping the surrounding whitespace).
+            stripping the surrounding whitespace), or ``back`` contains a
+            newline (the answer is typed on a single line).
     """
     if not isinstance(raw, dict):
         raise FlashcardLoadError(
@@ -146,6 +147,13 @@ def _validate_card(raw: Any, index: int, source: str | Path) -> Flashcard:
                 f'{source}: en la carta en el índice {index}, "{field}" tiene '
                 "caracteres de control no permitidos"
             )
+    # The answer is typed with input(), which reads a single line: a back
+    # with a line break could never be answered correctly.
+    if "\n" in raw["back"].strip():
+        raise FlashcardLoadError(
+            f'{source}: en la carta en el índice {index}, "back" tiene un salto '
+            "de línea y la respuesta se escribe en una sola línea"
+        )
     return Flashcard(front=raw["front"].strip(), back=raw["back"].strip())
 
 
