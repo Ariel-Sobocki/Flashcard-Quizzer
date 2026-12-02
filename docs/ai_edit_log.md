@@ -441,6 +441,140 @@ Prompt 1.3 (plan de arquitectura y modelo):
 
 ---
 
+### 2026-12-01 - Interfaz y CLI (TDD + revisión)
+
+**Context:** Armar la interfaz de consola y el CLI: flags de argparse, colores, salida limpia con `exit` o Ctrl+C, el resumen final y cero tracebacks visibles para el usuario. Era el paso que tenía que cumplir el contrato del paso 5: la UI convierte Ctrl+C y Ctrl+D en `None`.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request:**
+
+- **Prompt A (RED):** "Vamos a trabajar con TDD. Fase RED: escribí solo los tests, todavía no escribas código de producción." Interfaz: en ui.py, `ConsoleUI(QuizObserver)` con `__init__(use_color: bool | None = None)`, `prompt_answer(card) -> str | None` y `render_summary(stats, detailed) -> str`; en main.py, `build_parser()` y `main(argv) -> int`. Crear tests/test_ui.py y tests/test_main.py con: `prompt_answer` con `monkeypatch` sobre `builtins.input` (texto, `exit`/`EXIT`, `KeyboardInterrupt`, `EOFError`); colores ANSI con `use_color=True`, ninguno con `use_color=False` ni con `NO_COLOR`, y la respuesta correcta en un fallo; `render_summary` con `parametrize` sobre `detailed` (total, precisión con 1 decimal y omitidos en los dos; una línea sin detalle; correctas, incorrectas y varias líneas con detalle; `Omitidos: ninguno`; `0.0%` sin preguntas); `main` con archivo inexistente (1, stderr, sin `Traceback`), modo inválido (2), partida completa con resumen compacto sin `--stats`, tabla con `--stats`, `-f` obligatorio y `--help` que explica `--stats`.
+- **Prompt B (GREEN + REFACTOR):** implementar ui.py y main.py con el código mínimo, sin modificar tests/. Restricciones: colores ANSI sin dependencias, desactivados sin TTY o con `NO_COLOR`; argparse con `-f/--file` obligatorio, `-m/--mode` con `choices=QuizModeFactory.available_modes()` y `default` sequential, y `--stats` con `action='store_true'`; el resumen siempre se muestra y `--stats` solo cambia `detailed`; `main()` captura `FlashcardLoadError`, imprime `Error: <mensaje>` en stderr y devuelve 1, sin capturar excepciones genéricas; `exit` y Ctrl+C igual muestran las estadísticas; el archivo termina con `sys.exit(main())`.
+- **Pruebas a mano (parte 1 de la revisión):** las 8 de la guía, una por una, más `NO_COLOR` en una terminal simulada.
+- **Prompt C (REVIEW):** revisar ui.py y main.py con el checklist, secciones 3 (tracebacks ocultos y mensajes sin información sensible), 5 y 6 (dependencias adecuadas y necesarias), con foco en cualquier camino que termine en traceback, dependencias agregadas sin necesidad y lógica de negocio filtrada a la UI.
+- **Prompt D (FIX):** "Aplicá solo los hallazgos #1, #2, #3, #6 y #7. Para el #1 te autorizo a modificar solo la firma del fixture stdout_is_tty en tests/test_ui.py, para que dependa de capsys; no cambies ningún assert. Rechazo el #4 y el #5 porque el quiz es interactivo y corre en terminales UTF-8 (sección 3: no hay datos sensibles que se filtren; es un caso que no ocurre en el uso previsto). Rechazo el #8 porque el comportamiento actual coincide con la decisión de diseño ('si existe NO_COLOR'). Rechazo el #9 porque mostrar cada front fallado es la decisión de diseño de 'términos omitidos'. Rechazo el #10 porque traducir argparse y json agrega complejidad por un detalle de idioma ('Problemas frecuentes del código generado por IA', punto 1, sobrecomplicación). Rechazo el #11 porque es una sola resta y no duplica ningún cálculo (sección 8). El #12 queda para la revisión global del paso 8. Por cada hallazgo que sea un bug o un caso límite, primero agregá un test que lo reproduzca y mostrame que falla, y después corregilo. No modifiques los tests existentes, salvo el fixture del #1. Al final corré python -m pytest, flake8 ui.py main.py y mypy ui.py main.py, y mostrame la salida." Después, como el arreglo autorizado del #1 no funcionaba, autoricé cambiar también el cuerpo del fixture.
+
+**AI Response:**
+
+- **RED:** escribió tests/test_ui.py (19 casos) y tests/test_main.py (10). Agregó por su cuenta: `build_parser` con sus valores por defecto, el caso sin TTY, un caso de control para `NO_COLOR` (con TTY y sin la variable, hay colores) y la salida a mitad del quiz desde `main` con `exit`, Ctrl+C y Ctrl+D (el test que quedó pendiente en el paso 5). Para que el test de `NO_COLOR` no pasara solo porque `capsys` nunca es una TTY, escribió un fixture `stdout_is_tty`. Los dos archivos fallaron con un error de colección cada uno (`No module named 'ui'` e `ImportError` de `build_parser`); los 99 tests anteriores siguieron en verde.
+- **GREEN:** ui.py con verde `\033[32m` y rojo `\033[31m`, detección con `sys.stdout.isatty()` y `NO_COLOR`, `prompt_answer` que convierte `exit`, Ctrl+C y Ctrl+D en `None`, y `render_summary` con una línea compacta o una tabla con bordes que se ajusta al contenido. main.py con argparse, la captura de `FlashcardLoadError` y el resumen siempre al final. Pasaron 127 de 128 tests.
+  - El que falló, `test_auto_detection_uses_color_on_a_tty`, era un error del propio test: el fixture simulaba la TTY sobre un objeto que el test no usaba. La IA lo confirmó con un test aparte y me preguntó si podía arreglar el fixture, porque el prompt B prohibía tocar tests/. Le dije que no, para resolverlo en la revisión.
+- **REFACTOR:** no aplicó cambios. Señaló "1 preguntas", calcular `total - correct` en la UI y que `" exit "` con espacios también sale.
+- **Pruebas a mano:** la IA no tiene una terminal interactiva, así que pasó las respuestas por stdin, escribió un script que contesta según la pregunta (para el modo random) y usó una pseudoterminal para mandar Ctrl+C y Ctrl+D de verdad y para ver los colores.
+  1. Adaptive con python_basics.json: sin `--stats` aparecen total, % y omitidos; la ronda 3 pregunta primero `except` (2 fallos) y después `len` (1 fallo).
+  2. Random con `--stats`: tabla completa con 10 preguntas, 8 correctas, 2 incorrectas, 80.0% y `Omitidos: DNS, TLS`.
+  3. `--help`: se entiende que `--stats` cambia el resumen compacto por la tabla.
+  4. Archivo inexistente: `Error: No se encontró el archivo: no_existe.json` en stderr, código 1.
+  5. JSON roto: `Error: JSON mal formado en /tmp/roto.json: línea 2, columna 1: Expecting value`, código 1.
+  6. `-m inventado`: error de argparse con los modos válidos, código 2. Probando `-m " Adaptive "` apareció un problema: argparse compara con `choices` antes de normalizar, así que la normalización de la factory nunca se usaba desde el CLI.
+  7. `| cat`: 0 códigos ANSI; con una terminal simulada, verde y rojo.
+  8. Ctrl+C a mitad del quiz: resumen de lo respondido, código 0, sin traceback. Lo mismo con Ctrl+D.
+  - `NO_COLOR`: en una terminal simulada, con `NO_COLOR=1` no hay colores y sin la variable sí. Con `NO_COLOR` vacía también se apagan, y el estándar de no-color.org dice que la variable tiene que estar "presente y no vacía".
+  - En las 8 pruebas no apareció ningún traceback.
+- **REVIEW (prompt C):** la IA probó otros caminos y encontró tres tracebacks: Ctrl+C mientras se carga un mazo grande (`KeyboardInterrupt`), la salida cortada con `| head` (`BrokenPipeError`) y una consola sin UTF-8 (`UnicodeEncodeError`). Sin dependencias nuevas (solo `argparse`, `os` y `sys`), sin lógica de negocio en la UI (`check_answer` está en el motor) y sin información sensible en los mensajes. 12 hallazgos y veredicto "necesita cambios":
+  - #1 (media): el fixture `stdout_is_tty` no funciona, y el test de `NO_COLOR` pasaba sin probar nada.
+  - #2 (media, secciones 3 y 5): Ctrl+C fuera de la pregunta muestra un traceback.
+  - #3 (media, sección 6): `-m Adaptive` da error.
+  - #4 y #5 (bajas, sección 3): `BrokenPipeError` y `UnicodeEncodeError`.
+  - #6 (baja): "1 preguntas". #7 (baja): `--help` no explica los modos ni cómo salir.
+  - #8 (baja): `NO_COLOR` vacía. #9 (baja): omitidos muy largos con python_basics.json. #10 (baja): mensajes de argparse y `json` en inglés. #11 (baja): `total - correct` en la UI. #12 (baja): dependencias que no se usan en requirements.txt.
+- **FIX (prompt D):**
+  - #1: la firma con `capsys` no alcanzó. La IA comprobó que pytest reemplaza `sys.stdout` recién cuando empieza el cuerpo del test, después de todos los fixtures, así que revirtió el cambio y me pidió autorización para cambiar el cuerpo. Con mi OK, el fixture reemplaza `ui.sys` por un objeto falso cuyo `stdout.isatty()` es `True`. Sin tocar ningún assert, pasan los 20 tests de la UI, y al quitar a propósito la condición de `NO_COLOR` de ui.py, el test de `NO_COLOR` falla: ahora prueba algo.
+  - #2: dos tests (Ctrl+C durante la carga y entre preguntas). En la primera corrida el `KeyboardInterrupt` se escapó y detuvo toda la sesión de pytest, así que la IA agregó un helper que lo convierte en un fallo normal. Arreglo: `main` llama a `_run(args)` dentro de `try/except KeyboardInterrupt`, imprime `Cancelado.` en stderr y devuelve 130. Verificado a mano con un mazo de 400.000 tarjetas: código 130 y sin traceback.
+  - #3: tests con `Adaptive`, `" RANDOM "` y una partida con `-m Sequential`, que fallaban con `SystemExit: 2`. Arreglo: `type=_normalize_mode` en `-m`; argparse aplica `type` antes de `choices`.
+  - #6: el test fallaba con `'1 pregunta ' in 'Resumen: 1 preguntas · ...'`. Arreglo: singular si el total es 1.
+  - #7: el test fallaba porque `--help` no describía los modos. Arreglo: un `epilog` con una línea por modo y el aviso de `exit`, Ctrl+C y Ctrl+D, con `RawDescriptionHelpFormatter` para mantener los saltos de línea.
+
+**Changes Made:**
+
+- Apliqué los hallazgos #1, #2, #3, #6 y #7. Cada uno de los #2, #3, #6 y #7 tiene un test que falló antes de la corrección.
+- Autoricé modificar el fixture `stdout_is_tty` (primero la firma y, como no alcanzó, el cuerpo), sin cambiar ningún assert.
+- Rechacé el #4, #5, #8, #9, #10 y #11. Dejé el #12 para el paso 8.
+
+**Reasoning:**
+
+- **`--stats`:** la consigna pide que al final del quiz siempre se muestren el total, el % de precisión y los términos omitidos, y además pide un flag `--stats` sin decir qué hace. Si la tabla saliera solo con `--stats`, el comando de la "Definición de hecho" no mostraría las estadísticas exigidas; si saliera siempre igual, el flag no haría nada. Por eso el resumen compacto con los tres datos sale siempre, y `--stats` lo cambia por la tabla detallada, que agrega correctas e incorrectas. Así se cumple el requisito sin depender del flag, el flag tiene una función real, se sigue la convención de los CLI (salida breve por defecto y un flag para el detalle, como `-v`) y las dos vistas salen del mismo `SessionStats`, sin lógica duplicada.
+- #1, sección 7 (testeabilidad): un test que pasa sin probar nada es peor que no tenerlo, porque da una confianza falsa.
+- #2, secciones 3 y 5 (tracebacks ocultos): el objetivo del paso es cero tracebacks visibles. Capturar `KeyboardInterrupt` en `main` no contradice la regla de no capturar excepciones genéricas, porque es una excepción concreta, y el código 130 es el convencional para Ctrl+C.
+- #3, sección 6 (interfaces coherentes): la factory y el CLI tienen que aplicar la misma regla al nombre del modo.
+- #6 y #7, sección 2 (legibilidad y documentación): detalles baratos que mejoran lo que ve el usuario.
+- Rechazo del #4 y el #5, sección 3: el quiz es interactivo y corre en terminales UTF-8; no hay datos sensibles que se filtren y es un caso que no ocurre en el uso previsto.
+- Rechazo del #8: el comportamiento actual coincide con la decisión de diseño ("si existe NO_COLOR").
+- Rechazo del #9: mostrar cada `front` fallado es la decisión de diseño de "términos omitidos".
+- Rechazo del #10, "Problemas frecuentes del código generado por IA", punto 1 (sobrecomplicación): traducir argparse y json agrega complejidad por un detalle de idioma.
+- Rechazo del #11, sección 8: es una sola resta y no duplica ningún cálculo.
+
+**Outcome:** 135 de 135 tests en verde (`python -m pytest`), 20 en tests/test_ui.py y 16 en tests/test_main.py. `flake8 ui.py main.py` sin advertencias y `mypy ui.py main.py`: "Success: no issues found in 2 source files". Todo corrido con el Python del venv.
+
+Partida real con el código final (`python main.py -m adaptive -f data/python_basics.json`, con las respuestas pasadas por stdin, así que no se ven las respuestas tipeadas ni los colores):
+
+```text
+Which keyword defines a function?
+Tu respuesta ('exit' para salir): ¡Correcto!
+
+Which built-in function returns the length of a list?
+Tu respuesta ('exit' para salir): Incorrecto. La respuesta era: len
+
+Which keyword starts a loop over the items of a sequence?
+Tu respuesta ('exit' para salir): ¡Correcto!
+
+What is the boolean type called?
+Tu respuesta ('exit' para salir): ¡Correcto!
+
+Which keyword handles an exception raised in a try block?
+Tu respuesta ('exit' para salir): Incorrecto. La respuesta era: except
+
+Which built-in function converts the string "42" to an integer?
+Tu respuesta ('exit' para salir): ¡Correcto!
+
+Which mutable built-in type stores key-value pairs?
+Tu respuesta ('exit' para salir): ¡Correcto!
+
+Which keyword imports a module?
+Tu respuesta ('exit' para salir): ¡Correcto!
+
+Which built-in function returns the length of a list?
+Tu respuesta ('exit' para salir): ¡Correcto!
+
+Which keyword handles an exception raised in a try block?
+Tu respuesta ('exit' para salir): Incorrecto. La respuesta era: except
+
+Which keyword handles an exception raised in a try block?
+Tu respuesta ('exit' para salir): ¡Correcto!
+
+Which built-in function returns the length of a list?
+Tu respuesta ('exit' para salir): ¡Correcto!
+
+Resumen: 12 preguntas · 75.0% de precisión · Omitidos: Which built-in function returns the length of a list?, Which keyword handles an exception raised in a try block?
+```
+
+Con `--stats` (`python main.py -m random -f data/glossary.json --stats`, prueba 2), el final es la tabla:
+
+```text
+┌────────────────────┬───────┐
+│ Total de preguntas │ 10    │
+│ Correctas          │ 8     │
+│ Incorrectas        │ 2     │
+│ Precisión          │ 80.0% │
+├────────────────────┴───────┤
+│ Omitidos: DNS, TLS         │
+└────────────────────────────┘
+```
+
+**Lessons Learned:**
+
+- Las pruebas a mano encontraron lo que los tests no: `-m Adaptive` rechazado por argparse, "1 preguntas" y la línea larga de omitidos. Y buscar a propósito caminos raros (Ctrl+C durante la carga, `| head`, una consola sin UTF-8) encontró tres tracebacks que ninguna de las 8 pruebas de la guía mostraba.
+- Un test puede pasar sin probar nada. El de `NO_COLOR` pasaba porque `capsys` nunca es una TTY; recién con un caso de control y una mutación a propósito (quitar la condición del código) se vio que no probaba la variable.
+- El orden de los fixtures importa: pytest reemplaza `sys.stdout` para `capsys` recién al empezar el cuerpo del test. La primera hipótesis de la IA sobre cómo arreglarlo era incorrecta, pero lo comprobó con un test aparte antes de seguir, en lugar de dar el arreglo por bueno.
+- Un `KeyboardInterrupt` que se escapa en un test no falla solo ese test: detiene toda la sesión de pytest. Hay que convertirlo en un `pytest.fail`.
+- "No captura `KeyboardInterrupt`" (el motor) y "cero tracebacks" (la app) no se contradicen: el motor lo deja pasar y lo maneja la capa de más arriba, cada uno en su nivel.
+- Para probar una CLI interactiva sin teclado hacen falta herramientas: stdin para respuestas fijas, un script que lee la pregunta y contesta (modo random) y una pseudoterminal para Ctrl+C y los colores.
+- La regla "no modificar tests/" tiene excepciones legítimas cuando el error está en el test. Lo correcto fue que la IA preguntara antes de tocarlo y que el permiso fuera explícito y acotado (sin cambiar asserts).
+- Otra vez el prompt C se corrió en la misma sesión que escribió el código.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 

@@ -161,17 +161,23 @@ def render_summary(stats: SessionStats, detailed: bool) -> str
     # Los dos formatos incluyen el total, la precisión con 1 decimal y cada término omitido
     # ("Omitidos: ninguno" si no hay). Con 0 preguntas muestra 0.0%.
     # detailed=False: una sola línea, p. ej. "Resumen: 10 preguntas · 80.0% de precisión · Omitidos: DNS, TLS"
+    #   (en singular con 1: "1 pregunta").
     # detailed=True: tabla alineada de varias líneas que además incluye "Correctas" e "Incorrectas".
 
 # main.py
 def build_parser() -> argparse.ArgumentParser
     # -f/--file (obligatorio)
-    # -m/--mode (choices=QuizModeFactory.available_modes(), default "sequential")
+    # -m/--mode (choices=QuizModeFactory.available_modes(), default "sequential"); type normaliza el
+    #   nombre (strip().lower()) antes de comparar con choices, igual que la factory: -m Adaptive funciona.
     # --stats (action="store_true", help "Muestra la tabla de estadísticas detallada en lugar del resumen compacto")
+    # epilog: una línea por modo y cómo salir del quiz (exit, Ctrl+C o Ctrl+D); RawDescriptionHelpFormatter.
 def main(argv: list[str] | None = None) -> int
     # Siempre muestra el resumen al terminar; --stats solo cambia detailed.
     # Captura FlashcardLoadError: "Error: <mensaje>" en stderr, devuelve 1, sin traceback.
-    # 0 si termina bien (también si el usuario sale con exit o Ctrl+C); argparse sale con 2 si los argumentos son inválidos.
+    # 0 si termina bien (también si el usuario sale con exit, Ctrl+C o Ctrl+D en la pregunta);
+    #   argparse sale con 2 si los argumentos son inválidos.
+    # Ctrl+C en cualquier otro momento (p. ej. mientras carga el mazo): "Cancelado." en stderr y devuelve 130,
+    #   sin traceback. Captura KeyboardInterrupt, no excepciones genéricas.
     # El archivo termina con: if __name__ == "__main__": sys.exit(main())
 ```
 
