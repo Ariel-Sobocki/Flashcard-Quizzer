@@ -1,0 +1,19 @@
+{
+  "cards": [
+    {"front": "SLA", "back": "Service Level Agreement"},
+    {"front": "LB", "back": "Load Balancer"},
+    {"front": "K8s", "back": "Kubernetes"},
+    {"front": "CI/CD", "back": "Continuous Integration and Continuous Delivery"},
+    {"front": "IaC", "back": "Infrastructure as Code"},
+    {"front": "VM", "back": "Virtual Machine"},
+    {"front": "HA", "back": "High Availability"},
+    {"front": "RAID", "back": "Redundant Array of Independent Disks"},
+    {"front": "NAS", "back": "Network Attached Storage"},
+    {"front": "SAN", "back": "Storage Area Network"},
+    {"front": "DHCP", "back": "Dynamic Host Configuration Protocol"},
+    {"front": "NTP", "back": "Network Time Protocol"},
+    {"front": "NAT", "back": "Network Address Translation"},
+    {"front": "RTO", "back": "Recovery Time Objective"},
+    {"front": "IOPS", "back": "Input/Output Operations Per Second"}
+  ]
+}

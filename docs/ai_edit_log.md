@@ -721,6 +721,59 @@ modos:
 
 ---
 
+### 2026-12-02 - Documentación y mazo propio (paso 9)
+
+**Context:** Paso 9: sumar un mazo propio y reescribir el `README.md` del starter (que describía el entorno del curso y no el programa) para que alguien que no vio el proceso pueda instalar, usar, probar y extender el Flashcard Quizzer.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request:**
+
+1. "Creá data/server_acronyms.json en formato objeto, con 15 acrónimos de infraestructura de servidores (por ejemplo SLA, LB, K8s, CI/CD, IaC…) que no repitan los de glossary.json. Validá que cargue con load_flashcards."
+2. "Reescribí README.md con: descripción; requisitos (Python 3.10+); instalación con venv y pip install -r requirements.txt; ejemplos de uso de cada modo y flag; una sección 'Estadísticas' que muestre la salida por defecto y la salida con --stats, con una breve justificación; los formatos JSON aceptados, con un ejemplo; cómo correr los tests y la cobertura; cómo correr flake8, mypy y bandit; un diagrama ASCII de la arquitectura que muestre dónde están Strategy, Factory y Observer; y una sección 'Cómo agregar un modo nuevo' con QuizModeFactory.register. Basate en el código real del repo: no inventes flags, comandos ni archivos que no existan."
+
+**AI Response:**
+
+- **Mazo:** `data/server_acronyms.json` en formato `{"cards": [...]}` con 15 tarjetas: SLA, LB, K8s, CI/CD, IaC, VM, HA, RAID, NAS, SAN, DHCP, NTP, NAT, RTO e IOPS. Lo cargó con `load_flashcards` (15 tarjetas), comprobó que no hay `front` repetidos y que ninguno coincide con `glossary.json`.
+- **README:** lo escribió en español, como los mensajes del programa, a partir del código y no de la guía:
+  - Opciones sacadas del `argparse` de `main.py` (`-f/--file`, `-m/--mode`, `--stats`, `-h`), los códigos de salida (0, 1, 2 y 130), cómo salir (`exit`, Ctrl+C, Ctrl+D), cuándo se apagan los colores (`NO_COLOR` o salida que no es una terminal) y las reglas del modo adaptive.
+  - Sección "Estadísticas" con las dos salidas copiadas de una corrida real y la justificación: una línea por defecto para no tapar la sesión, y la tabla con `--stats` para quien quiere el detalle de correctas e incorrectas.
+  - Formatos JSON con las reglas de validación reales (campos obligatorios, `strip`, caracteres de control) y una tabla de los mazos incluidos.
+  - Tests y cobertura, flake8, mypy, bandit, black e isort con los mismos comandos del paso 8.
+  - Diagrama ASCII con los recuadros FACTORY, STRATEGY y OBSERVER, el árbol del repositorio y un enlace a `docs/architecture.md`.
+  - "Cómo agregar un modo nuevo" con un ejemplo `reverse_mode.py` (`ReverseMode` + `QuizModeFactory.register("reverse", ReverseMode)`).
+- **Verificación:** corrió cada comando del README en una copia limpia del repositorio, con un venv nuevo y `pip install -r requirements.txt` (Python 3.10.12): todos los ejemplos de uso, `--help`, los casos de error con su código de salida, los colores con y sin terminal, 155 tests con 100% de cobertura (también con `--cov-branch`), `htmlcov/index.html` y las cinco herramientas en cero.
+- **La verificación encontró dos errores en la receta del modo nuevo**, que la IA corrigió en el README:
+  - El `import reverse_mode` en el lugar que había indicado no pasaba `isort --check-only`. Ahora la receta dice que hay que correr `python -m isort .`.
+  - Fallaba `test_factory_available_modes_lists_the_three_built_ins`: como los tests importan `main.py`, el modo nuevo queda registrado. Agregó un paso 3: sumar el modo a `BUILT_IN_MODES`, en orden alfabético.
+  - Con la receta corregida, `-m reverse` funciona, aparece en `--help` y todas las herramientas quedan en cero (la cobertura baja a 99% solo porque el ejemplo no tiene tests propios; el README dice cómo probarlo).
+- **Diferencias con la guía:** la tabla de ejemplo de `paso_a_paso.md` dice "Términos omitidos" y tiene otras columnas; el README usa la salida real ("Omitidos: …").
+- **Lo que sacó del README del starter:** las instrucciones del entorno del curso (`/voc/work`), la sección de entrega y el enlace a `../../LICENSE.txt`, que no existe en el repositorio.
+
+**Changes Made:**
+
+- Acepté el mazo tal como lo propuso.
+- Acepté el README con las dos correcciones de la receta que salieron de la verificación.
+- Los cambios de prueba (`reverse_mode.py`, el import y `BUILT_IN_MODES`) quedaron solo en la copia temporal; el repositorio no tiene el modo `reverse`.
+
+**Reasoning:**
+
+- **Verificar en una copia limpia y no en mi entorno:** así se prueba lo que va a hacer alguien que clona el repositorio, sin paquetes ni archivos que yo tenga instalados de antes.
+- **Salidas reales en vez de las de la guía:** el pedido era no inventar; copiar la tabla de la guía habría documentado un texto que el programa no imprime.
+- **Probar la receta aplicándola de verdad:** leerla parecía correcto, y aun así tenía dos pasos faltantes. Es lo mismo que pasó con `SpacedRepetitionMode` en el paso 8.
+- **Sacar el enlace de licencia:** en GitHub iba a quedar roto, y no tengo una licencia para el proyecto.
+
+**Outcome:** `data/server_acronyms.json` carga con 15 tarjetas y `python main.py -f data/server_acronyms.json` funciona en los tres modos. El README describe solo opciones, comandos y archivos que existen, y cada comando que muestra se corrió en una copia limpia con el resultado documentado. Las herramientas del paso 8 siguen en cero y los 155 tests en verde con 100% de cobertura.
+
+**Lessons Learned:**
+
+- La documentación también se prueba: un README que "se ve bien" tenía una receta que dejaba el proyecto con un test en rojo y isort fallando.
+- Pedir explícitamente "no inventes flags, comandos ni archivos" fue útil, pero no alcanza con pedirlo: hay que comprobarlo corriendo los comandos.
+- Un test que fija la lista de modos (`BUILT_IN_MODES`) es una protección y a la vez un costo: obliga a tocarlo al agregar un modo. Está bien, pero hay que decirlo en la receta.
+- Las guías del curso pueden tener ejemplos que no coinciden con lo que construí; la fuente de verdad es el código.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 
