@@ -85,7 +85,7 @@ As a strength, it found unusual cases when I asked for them (a JSON nested 100,0
 
 ### Testing Strategy
 
-Unit tests per module, three integration tests with the real modules, and manual mutation testing: 156 tests and 100% line and branch coverage. I did not add tests that only raised the percentage; the only uncovered line was excluded and justified in `.coveragerc`.
+Unit tests per module, three integration tests with the real modules, and manual mutation testing: 203 tests and 100% line and branch coverage. I did not add tests that only raised the percentage; the only uncovered line was excluded and justified in `.coveragerc`.
 
 ### Design Patterns Used
 
@@ -117,9 +117,9 @@ Eight modules with one responsibility each. Only `ui.py` and `main.py` use the c
 
 ### Metrics
 
-- Lines of code: 934 production and 1,793 test
-- Test coverage: 100% (322 statements and 66 branches)
-- Number of functions/classes: 59 definitions, 11 of them classes
+- Lines of code: 1,093 production and 2,071 test
+- Test coverage: 100% (382 statements and 94 branches)
+- Number of functions/classes: 65 definitions, 11 of them classes
 - Linting score: flake8, mypy, bandit, black and isort with no warnings
 
 ### Self-Assessment
@@ -169,4 +169,4 @@ See `docs/ai_edit_log.md`; the key entries are the architecture plan, Strategy, 
 
 ### Appendix B: Code Statistics
 
-`python -m pytest --cov=. --cov-branch`: 156 passed, 100%.
+`python -m pytest --cov=. --cov-branch`: 203 passed, 100%.
