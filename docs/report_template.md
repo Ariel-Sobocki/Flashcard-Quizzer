@@ -6,27 +6,27 @@
 
 ## Executive Summary
 
-Construí Flashcard Quizzer, un CLI en Python 3.10 que carga mazos desde JSON y toma examen en tres modos: secuencial, aleatorio y adaptativo, que repite las falladas.
+I built Flashcard Quizzer, a Python 3.10 CLI that loads decks from JSON and quizzes in three modes: sequential, random and adaptive, which repeats the missed cards.
 
-Trabajé con Claude Code en ciclos de TDD, y yo decidía qué hallazgos de cada revisión se aplicaban. Cada paso quedó en `docs/ai_edit_log.md`.
+I worked with Claude Code in TDD cycles, and I decided which findings from each review were applied. Every step is recorded in `docs/ai_edit_log.md`.
 
 ## Project Overview
 
 ### Problem Statement
 
-Repasar vocabulario técnico con tarjetas es repetitivo; la app automatiza el repaso y marca lo que hay que volver a estudiar.
+Reviewing technical vocabulary with flashcards is repetitive; the app automates the review and flags what needs to be studied again.
 
 ### Solution Approach
 
-Fijé las firmas en `docs/architecture.md` antes de escribir código, para que los tests tuvieran una interfaz estable. Solo uso la biblioteca estándar.
+I fixed the signatures in `docs/architecture.md` before writing any code, so the tests had a stable interface. I only use the standard library.
 
 ### Final Features
 
-- [x] Carga de mazos en formato lista y `{"cards": [...]}`, con validación y mensajes claros
-- [x] Modos sequential, random y adaptive
-- [x] Resumen siempre visible y tabla detallada con `--stats`
-- [x] Colores y salida con `exit`, Ctrl+C o Ctrl+D sin tracebacks
-- [x] Mazo propio `server_acronyms.json` y un README verificado comando por comando
+- [x] Decks loaded as a list or as `{"cards": [...]}`, with validation and clear messages
+- [x] Sequential, random and adaptive modes
+- [x] A summary that is always shown, and a detailed table with `--stats`
+- [x] Colors, and quitting with `exit`, Ctrl+C or Ctrl+D without tracebacks
+- [x] My own `server_acronyms.json` deck and a README verified command by command
 
 ## AI Collaboration Experience
 
@@ -36,136 +36,136 @@ Fijé las firmas en `docs/architecture.md` antes de escribir código, para que l
 
 ### Collaboration Workflow
 
-1. Cada paso seguía cuatro prompts: **A (RED)** solo tests, que tenían que fallar por la razón correcta; **B (GREEN)** el código mínimo, sin tocar `tests/`; **C (REVIEW)** una revisión con el checklist y una tabla de hallazgos, sin modificar nada; **D (FIX)** solo los hallazgos que yo aprobaba, cada bug primero como un test que falla.
-2. Entre B y C leía el código y lo probaba a mano.
-3. En el prompt D rechazaba hallazgos por escrito, citando el checklist (por ejemplo, por sobrecomplicación).
-4. La guía pedía correr el prompt C en una sesión nueva, para que la IA no apruebe su propio código. Solo lo hice así en el paso 3; en los demás lo corrí en la misma sesión. Lo anoté en el log cada vez, pero no lo corregí, y es lo primero que cambiaría.
+1. Each step followed four prompts: **A (RED)** tests only, which had to fail for the right reason; **B (GREEN)** the minimal code, without touching `tests/`; **C (REVIEW)** a review with the checklist and a table of findings, without changing anything; **D (FIX)** only the findings I approved, each bug first written as a failing test.
+2. Between B and C I read the code and tried it by hand.
+3. In prompt D I rejected findings in writing, citing the checklist (for example, for overcomplication).
+4. The guide asked to run prompt C in a new session, so the AI would not approve its own code. I only did that in step 3; in the others I ran it in the same session. I noted it in the log each time but did not fix it, and it is the first thing I would change.
 
 ### Most Valuable AI Interactions
 
-#### Example 1: El algoritmo del modo adaptativo
+#### Example 1: The adaptive mode algorithm
 
-**Context:** Mi regla original era "las falladas vuelven, primero las más falladas".
-**AI Prompt:** El prompt A del paso 3, que pedía testear esa prioridad.
-**AI Response:** Antes de escribir tests, la IA mostró que con mi regla todas las pendientes de una ronda tienen la misma cantidad de fallos, así que la prioridad nunca cambia el orden. Me propuso dos algoritmos.
-**Your Changes:** Elegí "pendiente hasta 2 aciertos": acertar una vez después de fallar puede ser casualidad.
-**Outcome:** Un test fija la secuencia exacta `[q1, q2, q3, q1, q2, q2, q1]`, donde la más fallada sale antes aunque esté después en el mazo.
+**Context:** My original rule was "missed cards come back, most missed first".
+**AI Prompt:** Prompt A of step 3, which asked to test that priority.
+**AI Response:** Before writing tests, the AI showed that with my rule all the pending cards in a round have the same number of misses, so the priority never changes the order. It proposed two algorithms.
+**Your Changes:** I chose "pending until 2 correct answers": getting a card right once after missing it may be luck.
+**Outcome:** A test pins the exact sequence `[q1, q2, q3, q1, q2, q2, q1]`, where the most missed card comes first even though it is later in the deck.
 
-#### Example 2: El test de mutación
+#### Example 2: The mutation test
 
-**Context:** En el paso 7 tenía 100% de cobertura, pero eso no prueba que los tests detecten errores.
-**AI Prompt:** Romper el código en cuatro lugares y comprobar que algún test falle.
-**AI Response:** Las cuatro fueron detectadas. En una, la IA notó que el test fallaba por un `KeyError` y no por la validación, y armó un mutante "silencioso" para comprobar el motivo real.
-**Your Changes:** Parametricé `test_load_missing_required_field` para `front` y `back`, con `match=` sobre el mensaje, porque dejar de validar `front` no lo hacía fallar.
-**Outcome:** Aprendí que importa por qué falla un test, no solo que falle.
+**Context:** In step 7 I had 100% coverage, but that does not prove the tests catch errors.
+**AI Prompt:** Break the code in four places and check that some test fails.
+**AI Response:** All four were caught. In one, the AI noticed the test was failing because of a `KeyError` and not because of the validation, and built a "silent" mutant to check the real reason.
+**Your Changes:** I parametrized `test_load_missing_required_field` for `front` and `back`, with `match=` on the message, because removing the `front` validation did not make it fail.
+**Outcome:** I learned that why a test fails matters, not only that it fails.
 
-#### Example 3: La revisión global
+#### Example 3: The global review
 
-**Context:** En el paso 8 pregunté si un modo nuevo necesitaba algo más que un archivo y `register`.
-**AI Response:** La IA lo probó: hacía falta además un import en `main.py` y editar a mano el texto de `--help`.
-**Outcome:** Ahora `--help` se arma desde el registro de modos y el README tiene la receta completa.
+**Context:** In step 8 I asked whether a new mode needed anything beyond a file and `register`.
+**AI Response:** The AI tried it: it also needed an import in `main.py` and a manual edit of the `--help` text.
+**Outcome:** `--help` is now built from the mode registry, and the README has the complete recipe.
 
 ### Challenges with AI Collaboration
 
-- **Hacer más de lo pedido:** en el paso 1, con "todavía no escribas el código", la IA escribió todos los módulos con nombres propios. Los revertí, porque con el código ya escrito el TDD perdía sentido.
-- **Afirmaciones sin verificar:** propuso `exclude_lines`, que borraba exclusiones por defecto de coverage, y afirmó que desaparecía un `TYPE_CHECKING` que siguió existiendo. Lo corrigió ella misma al volver a correr las herramientas.
-- **Documentación:** el README "se veía bien", pero la receta para agregar un modo dejaba un test en rojo e isort fallando. Solo lo vimos al aplicarla en una copia limpia.
+- **Doing more than asked:** in step 1, with "don't write the code yet", the AI wrote every module with names of its own. I reverted them, because with the code already written TDD lost its point.
+- **Unverified claims:** it proposed `exclude_lines`, which wiped out coverage's default exclusions, and claimed a `TYPE_CHECKING` block was gone when it was still there. It corrected itself when it ran the tools again.
+- **Documentation:** the README "looked fine", but the recipe for adding a mode left a test red and isort failing. We only saw it when applying it in a clean copy.
 
-Como fortaleza, encontraba casos raros cuando se lo pedía (un JSON con 100.000 niveles de anidamiento, Ctrl+C durante la carga) y avisaba las decisiones que tomaba sin especificación.
+As a strength, it found unusual cases when I asked for them (a JSON nested 100,000 levels deep, Ctrl+C during loading) and flagged the decisions it made without a specification.
 
 ## Software Engineering Practices
 
 ### Code Quality Measures
 
-- [x] Code formatting (black, isort con `profile = black`)
-- [x] Linting (flake8, mypy con `disallow_untyped_defs`, bandit)
+- [x] Code formatting (black, isort with `profile = black`)
+- [x] Linting (flake8, mypy with `disallow_untyped_defs`, bandit)
 - [x] Type hints
 - [x] Documentation/comments
-- [x] Error handling: excepciones específicas, encadenadas con `from err`
+- [x] Error handling: specific exceptions, chained with `from err`
 
 ### Testing Strategy
 
-Tests unitarios por módulo, tres de integración con módulos reales y mutación manual: 156 tests y 100% de cobertura de líneas y ramas. No agregué tests que solo subían el porcentaje; la única línea sin cubrir quedó excluida y justificada en `.coveragerc`.
+Unit tests per module, three integration tests with the real modules, and manual mutation testing: 156 tests and 100% line and branch coverage. I did not add tests that only raised the percentage; the only uncovered line was excluded and justified in `.coveragerc`.
 
 ### Design Patterns Used
 
-- **Strategy (`QuizMode`):** los tres modos resuelven la misma tarea (elegir la próxima carta) con algoritmos distintos. El motor solo conoce `next_card` y `record_result`, así que un modo nuevo no lo toca.
-- **Factory (`QuizModeFactory`):** traduce el texto de `-m` en un modo sin una cadena de `if/elif`. Usé un registro con `register` para cumplir abierto/cerrado; descarté metaclases o decoradores por sobreingeniería.
-- **Observer (`QuizObserver`):** el motor avisa los eventos y no sabe quién los muestra o los cuenta. Esto me dejó testear el motor con un observador espía, sin capturar la consola. `SessionStats` y `ConsoleUI` son observadores.
+- **Strategy (`QuizMode`):** the three modes solve the same task (choosing the next card) with different algorithms. The engine only knows `next_card` and `record_result`, so a new mode does not touch it.
+- **Factory (`QuizModeFactory`):** turns the `-m` text into a mode without an `if/elif` chain. I used a registry with `register` to follow the open/closed principle; I discarded metaclasses or decorators as overengineering.
+- **Observer (`QuizObserver`):** the engine announces events and does not know who shows or counts them. This let me test the engine with a spy observer, without capturing the console. `SessionStats` and `ConsoleUI` are observers.
 
 ### Code Structure and Organization
 
-Ocho módulos con una responsabilidad cada uno. Solo `ui.py` y `main.py` usan la consola. En el paso 8 moví `QuizObserver` a `observers.py`, lo que eliminó un import dentro de un constructor.
+Eight modules with one responsibility each. Only `ui.py` and `main.py` use the console. In step 8 I moved `QuizObserver` to `observers.py`, which removed an import inside a constructor.
 
 ## Technical Challenges and Solutions
 
-### Challenge 1: Requisito ambiguo de `--stats`
+### Challenge 1: The ambiguous `--stats` requirement
 
-**Problem:** La consigna pide mostrar siempre total, porcentaje y omitidos, y además pide un flag `--stats` sin decir qué hace. Si la tabla saliera solo con el flag, el comando de la "Definición de hecho" no mostraría lo exigido; si saliera siempre, el flag no haría nada.
-**Solution:** El resumen compacto sale siempre y `--stats` lo cambia por la tabla con correctas e incorrectas. Sigue la convención de los CLI (salida breve y un flag para el detalle) y las dos vistas salen del mismo `SessionStats`.
-**AI Involvement:** Ninguna en la decisión: la fijé en la tabla de decisiones antes de pedir código, para que la IA no eligiera una interpretación por mí.
-**Lessons Learned:** Ante una consigna ambigua, conviene escribir la interpretación y su justificación antes del primer prompt.
+**Problem:** The specification asks to always show the total, the percentage and the missed terms, and also asks for a `--stats` flag without saying what it does. If the table appeared only with the flag, the command in the "Definition of done" would not show what is required; if it always appeared, the flag would do nothing.
+**Solution:** The compact summary is always shown, and `--stats` replaces it with the table that adds correct and incorrect answers. It follows the CLI convention (short output and a flag for detail), and both views come from the same `SessionStats`.
+**AI Involvement:** None in the decision: I fixed it in the decision table before asking for code, so the AI would not choose an interpretation for me.
+**Lessons Learned:** With an ambiguous requirement, it pays to write down the interpretation and its reasoning before the first prompt.
 
-### Challenge 2: Un test que no probaba nada
+### Challenge 2: A test that proved nothing
 
-**Problem:** El test de `NO_COLOR` pasaba porque `capsys` nunca es una terminal, no porque el código respetara la variable.
-**Solution:** Corregimos el fixture y, al quitar a propósito la condición del código, el test falló.
-**AI Involvement:** La IA lo detectó en la revisión y pidió permiso antes de tocar `tests/`.
-**Lessons Learned:** Un test en verde no demuestra nada si nunca lo vi fallar.
+**Problem:** The `NO_COLOR` test passed because `capsys` is never a terminal, not because the code respected the variable.
+**Solution:** We fixed the fixture, and when I removed the condition from the code on purpose, the test failed.
+**AI Involvement:** The AI caught it in the review and asked for permission before touching `tests/`.
+**Lessons Learned:** A green test proves nothing if I never saw it fail.
 
 ## Code Quality Analysis
 
 ### Metrics
 
-- Lines of code: 935 de producción y 1.793 de tests
-- Test coverage: 100% (322 sentencias y 66 ramas)
-- Number of functions/classes: 59 definiciones, 11 de ellas clases
-- Linting score: flake8, mypy, bandit, black e isort sin advertencias
+- Lines of code: 934 production and 1,793 test
+- Test coverage: 100% (322 statements and 66 branches)
+- Number of functions/classes: 59 definitions, 11 of them classes
+- Linting score: flake8, mypy, bandit, black and isort with no warnings
 
 ### Self-Assessment
 
-- **Code Readability:** 4. Nombres claros y docstrings en todo, aunque en inglés y los mensajes en español.
-- **Code Maintainability:** 5. Un modo nuevo es un archivo, `register` y un import, y el README lo explica paso a paso.
-- **Test Quality:** 4. Cobertura total y validada con mutación, pero la mutación fue manual y de pocos casos.
-- **Documentation:** 4. README verificado y log detallado.
+- **Code Readability:** 4. Clear names and docstrings everywhere, and the code, messages and docs are now in a single language.
+- **Code Maintainability:** 5. A new mode is a file, `register` and an import, and the README explains it step by step.
+- **Test Quality:** 4. Full coverage validated with mutation testing, but the mutation testing was manual and covered few cases.
+- **Documentation:** 4. A verified README and a detailed log.
 
 ## Learning Outcomes
 
 ### Technical Skills Developed
 
-TDD, patrones aplicados a un problema concreto, cobertura de ramas y test de mutación.
+TDD, design patterns applied to a concrete problem, branch coverage and mutation testing.
 
 ### AI Collaboration Skills
 
-"No hagas X" no alcanza: hay que decir qué archivos puede tocar. Pedirle que nombre los casos sin test y verifique cada hipótesis dio los mejores hallazgos.
+"Don't do X" is not enough: you have to say which files it may touch. Asking it to name the untested cases and to verify each hypothesis produced the best findings.
 
 ### Software Engineering Insights
 
-Los problemas de integración solo aparecieron en la revisión global.
+The integration problems only showed up in the global review.
 
 ## Reflection
 
 ### What Worked Well
 
-El ciclo RED → GREEN → REVIEW → FIX y rechazar hallazgos con motivo. Estoy orgulloso de que cada bug corregido tenga un test que primero falló.
+The RED → GREEN → REVIEW → FIX cycle and rejecting findings with a reason. I am proud that every fixed bug has a test that failed first.
 
 ### What Could Be Improved
 
-Correr siempre la revisión en una sesión nueva, y probar a mano antes, porque `-m Adaptive` rechazado o "1 preguntas" aparecieron jugando, no en los tests.
+Always running the review in a new session, and testing by hand earlier, because `-m Adaptive` being rejected or the "1 preguntas" plural bug (from when the messages were in Spanish) showed up while playing, not in the tests.
 
 ### Future Enhancements
 
-Repetición espaciada con progreso guardado entre sesiones, y mutación automatizada.
+Spaced repetition with progress saved between sessions, and automated mutation testing.
 
 ## Conclusion
 
-Empecé pensando que la IA escribiría y yo revisaría. Terminé viendo que mi trabajo era fijar las decisiones, pedir pruebas en lugar de afirmaciones y decir que no con fundamento. Voy a seguir usando TDD y el checklist de revisión.
+I started out thinking the AI would write and I would review. I ended up seeing that my job was to fix the decisions, ask for evidence instead of claims, and say no with good reasons. I will keep using TDD and the review checklist.
 
 ## Appendices
 
 ### Appendix A: AI Interaction Log
 
-Ver `docs/ai_edit_log.md`; las entradas clave son el plan de arquitectura, Strategy, interfaz y CLI, e integración.
+See `docs/ai_edit_log.md`; the key entries are the architecture plan, Strategy, interface and CLI, and integration.
 
 ### Appendix B: Code Statistics
 
