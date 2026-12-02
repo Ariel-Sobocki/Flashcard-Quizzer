@@ -124,7 +124,7 @@ Eight modules with one responsibility each. Only `ui.py` and `main.py` use the c
 
 ### Self-Assessment
 
-- **Code Readability:** 4. Clear names and docstrings everywhere, and the code, messages and docs are now in a single language.
+- **Code Readability:** 5. Clear names and docstrings everywhere, and the code, messages and docs are now in a single language.
 - **Code Maintainability:** 5. A new mode is a file, `register` and an import, and the README explains it step by step.
 - **Test Quality:** 4. Full coverage validated with mutation testing, but the mutation testing was manual and covered few cases.
 - **Documentation:** 4. A verified README and a detailed log.
