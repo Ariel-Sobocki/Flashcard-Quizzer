@@ -1,0 +1,22 @@
+Coverage report of the Flashcard Quizzer test suite
+Generated on 2026-12-02 at commit 9b7a8c0 with Python 3.10.12.
+Command: python -m pytest --cov=. --cov-branch --cov-report=term-missing
+Configuration: .coveragerc (tests/, .venv/ and the __main__ block are left out).
+
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.10.12-final-0 _______________
+
+Name                    Stmts   Miss Branch BrPart  Cover   Missing
+-------------------------------------------------------------------
+data_loader.py             72      0     28      0   100%
+main.py                    42      0      2      0   100%
+models.py                   5      0      0      0   100%
+observers.py               10      0      0      0   100%
+quiz_engine.py            127      0     32      0   100%
+stats.py                   22      0      4      0   100%
+ui.py                      98      0     28      0   100%
+utils/__init__.py           0      0      0      0   100%
+utils/file_handler.py       6      0      0      0   100%
+-------------------------------------------------------------------
+TOTAL                     382      0     94      0   100%
+============================= 203 passed ==============================

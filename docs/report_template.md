@@ -36,10 +36,10 @@ I fixed the signatures in `docs/architecture.md` before writing any code, so the
 
 ### Collaboration Workflow
 
-1. Each step followed four prompts: **A (RED)** tests only, which had to fail for the right reason; **B (GREEN)** the minimal code, without touching `tests/`; **C (REVIEW)** a review with the checklist and a table of findings, without changing anything; **D (FIX)** only the findings I approved, each bug first written as a failing test.
+1. Each step followed four prompts: **A (RED)** tests only, which had to fail for the right reason; **B (GREEN)** the minimal code, without touching `tests/`; **C (REVIEW)** a checklist review with a table of findings, changing nothing; **D (FIX)** only the findings I approved, each bug first written as a failing test.
 2. Between B and C I read the code and tried it by hand.
-3. In prompt D I rejected findings in writing, citing the checklist (for example, for overcomplication).
-4. The guide asked to run prompt C in a new session, so the AI would not approve its own code. I only did that in step 3; in the others I ran it in the same session. I noted it in the log each time but did not fix it, and it is the first thing I would change.
+3. In prompt D I rejected findings in writing, citing the checklist.
+4. The guide asked to run prompt C in a new session, so the AI would not approve its own code. I only did it in step 3, and it is the first thing I would change.
 
 ### Most Valuable AI Interactions
 
@@ -47,7 +47,7 @@ I fixed the signatures in `docs/architecture.md` before writing any code, so the
 
 **Context:** My original rule was "missed cards come back, most missed first".
 **AI Prompt:** Prompt A of step 3, which asked to test that priority.
-**AI Response:** Before writing tests, the AI showed that with my rule all the pending cards in a round have the same number of misses, so the priority never changes the order. It proposed two algorithms.
+**AI Response:** Before writing tests, the AI showed that with my rule all pending cards in a round have the same misses, so the priority never changes the order, and proposed two algorithms.
 **Your Changes:** I chose "pending until 2 correct answers": getting a card right once after missing it may be luck.
 **Outcome:** A test pins the exact sequence `[q1, q2, q3, q1, q2, q2, q1]`, where the most missed card comes first even though it is later in the deck.
 
@@ -55,23 +55,23 @@ I fixed the signatures in `docs/architecture.md` before writing any code, so the
 
 **Context:** In step 7 I had 100% coverage, but that does not prove the tests catch errors.
 **AI Prompt:** Break the code in four places and check that some test fails.
-**AI Response:** All four were caught. In one, the AI noticed the test was failing because of a `KeyError` and not because of the validation, and built a "silent" mutant to check the real reason.
+**AI Response:** All four were caught. In one, the AI noticed the test failed because of a `KeyError`, not the validation, and built a "silent" mutant to check it.
 **Your Changes:** I parametrized `test_load_missing_required_field` for `front` and `back`, with `match=` on the message, because removing the `front` validation did not make it fail.
 **Outcome:** I learned that why a test fails matters, not only that it fails.
 
 #### Example 3: The global review
 
-**Context:** In step 8 I asked whether a new mode needed anything beyond a file and `register`.
-**AI Response:** The AI tried it: it also needed an import in `main.py` and a manual edit of the `--help` text.
-**Outcome:** `--help` is now built from the mode registry, and the README has the complete recipe.
+**Context:** In step 8 I asked whether a new mode needed more than a file and `register`.
+**AI Response:** It tried: an import and a manual `--help` edit were also needed.
+**Outcome:** `--help` is now built from the registry, and the README has the full recipe.
 
 ### Challenges with AI Collaboration
 
 - **Doing more than asked:** in step 1, with "don't write the code yet", the AI wrote every module with names of its own. I reverted them, because with the code already written TDD lost its point.
-- **Unverified claims:** it proposed `exclude_lines`, which wiped out coverage's default exclusions, and claimed a `TYPE_CHECKING` block was gone when it was still there. It corrected itself when it ran the tools again.
-- **Documentation:** the README "looked fine", but the recipe for adding a mode left a test red and isort failing. We only saw it when applying it in a clean copy.
+- **Unverified claims:** it proposed a coverage option that wiped out the default exclusions, and claimed a `TYPE_CHECKING` block was gone when it was still there. Running the tools again exposed both.
+- **Documentation:** the README "looked fine", but the recipe for adding a mode left a test red and isort failing. Applying it in a clean copy showed it.
 
-As a strength, it found unusual cases when I asked for them (a JSON nested 100,000 levels deep, Ctrl+C during loading) and flagged the decisions it made without a specification.
+As a strength, it found unusual cases when asked (a JSON nested 100,000 levels deep, Ctrl+C during loading) and flagged decisions it made without a specification.
 
 ## Software Engineering Practices
 
@@ -91,7 +91,7 @@ Unit tests per module, three integration tests with the real modules, and manual
 
 - **Strategy (`QuizMode`):** the three modes solve the same task (choosing the next card) with different algorithms. The engine only knows `next_card` and `record_result`, so a new mode does not touch it.
 - **Factory (`QuizModeFactory`):** turns the `-m` text into a mode without an `if/elif` chain. I used a registry with `register` to follow the open/closed principle; I discarded metaclasses or decorators as overengineering.
-- **Observer (`QuizObserver`):** the engine announces events and does not know who shows or counts them. This let me test the engine with a spy observer, without capturing the console. `SessionStats` and `ConsoleUI` are observers.
+- **Observer (`QuizObserver`):** the engine announces events and does not know who shows or counts them. This let me test the engine with a spy observer instead of capturing the console.
 
 ### Code Structure and Organization
 
@@ -101,16 +101,16 @@ Eight modules with one responsibility each. Only `ui.py` and `main.py` use the c
 
 ### Challenge 1: The ambiguous `--stats` requirement
 
-**Problem:** The specification asks to always show the total, the percentage and the missed terms, and also asks for a `--stats` flag without saying what it does. If the table appeared only with the flag, the command in the "Definition of done" would not show what is required; if it always appeared, the flag would do nothing.
-**Solution:** The compact summary is always shown, and `--stats` replaces it with the table that adds correct and incorrect answers. It follows the CLI convention (short output and a flag for detail), and both views come from the same `SessionStats`.
-**AI Involvement:** None in the decision: I fixed it in the decision table before asking for code, so the AI would not choose an interpretation for me.
+**Problem:** The specification always requires the total, the percentage and the missed terms, but also asks for a `--stats` flag without saying what it does. Showing the table only with the flag would hide the required summary; always showing it would make the flag useless.
+**Solution:** The compact summary is always shown, and `--stats` replaces it with the table that adds correct and incorrect answers. This follows the CLI convention of short output plus a flag for detail.
+**AI Involvement:** None: I fixed the interpretation before asking for code, so the AI would not choose it for me.
 **Lessons Learned:** With an ambiguous requirement, it pays to write down the interpretation and its reasoning before the first prompt.
 
 ### Challenge 2: A test that proved nothing
 
 **Problem:** The `NO_COLOR` test passed because `capsys` is never a terminal, not because the code respected the variable.
 **Solution:** We fixed the fixture, and when I removed the condition from the code on purpose, the test failed.
-**AI Involvement:** The AI caught it in the review and asked for permission before touching `tests/`.
+**AI Involvement:** The AI caught it in review and asked permission before touching `tests/`.
 **Lessons Learned:** A green test proves nothing if I never saw it fail.
 
 ## Code Quality Analysis
@@ -124,9 +124,9 @@ Eight modules with one responsibility each. Only `ui.py` and `main.py` use the c
 
 ### Self-Assessment
 
-- **Code Readability:** 5. Clear names and docstrings everywhere, and the code, messages and docs are now in a single language.
+- **Code Readability:** 5. Clear names, docstrings everywhere, and one language for code, messages and docs.
 - **Code Maintainability:** 5. A new mode is a file, `register` and an import, and the README explains it step by step.
-- **Test Quality:** 4. Full coverage validated with mutation testing, but the mutation testing was manual and covered few cases.
+- **Test Quality:** 4. Full coverage checked with mutation testing, but only by hand and with few cases.
 - **Documentation:** 4. A verified README and a detailed log.
 
 ## Learning Outcomes
@@ -151,7 +151,7 @@ The RED → GREEN → REVIEW → FIX cycle and rejecting findings with a reason.
 
 ### What Could Be Improved
 
-Always running the review in a new session, and testing by hand earlier, because `-m Adaptive` being rejected or the "1 preguntas" plural bug (from when the messages were in Spanish) showed up while playing, not in the tests.
+Always running the review in a new session, and testing by hand earlier: bugs such as `-m Adaptive` being rejected showed up while playing, not in the tests.
 
 ### Future Enhancements
 
@@ -169,4 +169,4 @@ See `docs/ai_edit_log.md`; the key entries are the architecture plan, Strategy, 
 
 ### Appendix B: Code Statistics
 
-`python -m pytest --cov=. --cov-branch`: 203 passed, 100%.
+`python -m pytest --cov=. --cov-branch`: 203 passed, 100%. Full output: `docs/coverage_report.txt`.

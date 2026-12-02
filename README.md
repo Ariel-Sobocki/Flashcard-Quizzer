@@ -186,6 +186,8 @@ python -m pytest --cov=. --cov-branch --cov-report=term-missing
 
 Coverage is configured in `.coveragerc`: it leaves out `tests/`, `.venv/` and the `if __name__ == "__main__":` block.
 
+The latest result is saved in [`docs/coverage_report.txt`](docs/coverage_report.txt): 203 tests and 100% line and branch coverage.
+
 ## Code quality
 
 ```bash

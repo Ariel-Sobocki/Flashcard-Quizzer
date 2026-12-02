@@ -1070,12 +1070,12 @@ As you work through the project, consider these questions:
 
 At the end of your project, fill out these statistics:
 
-- **Total AI interactions:** ___
-- **Lines of AI-generated code used:** ___
-- **Lines of AI-generated code modified:** ___
-- **Most helpful AI interaction:** ___
-- **Most challenging AI interaction:** ___
-- **Biggest lesson learned:** ___
+- **Total AI interactions:** 49 prompts, recorded in the 15 entries above (2026-12-01 and 2026-12-02). Short follow-ups such as "commit and push" are not counted.
+- **Lines of AI-generated code used:** about 3,150: all the Python in the repository (1,093 production and 2,065 test lines) except the starter's `__init__.py` files and 3 lines of its `main.py`. Claude Code wrote it from my prompts; I reviewed it and decided what to keep.
+- **Lines of AI-generated code modified:** at least 213 lines of AI-written Python changed or removed in a later commit (`git log --numstat`): 103 in the move to English, 65 in the global review of step 8, 32 in the checklist passes and 13 in other steps. Fixes made inside a step before its commit, such as those of each prompt D, are not counted, so the real number is higher.
+- **Most helpful AI interaction:** prompt A of step 3. Before writing tests, the AI showed that my adaptive rule could never change the order of the cards, and the rule I chose instead ("pending until 2 correct answers") is now pinned by a test.
+- **Most challenging AI interaction:** the architecture plan of step 1. Asked not to write code yet, the AI wrote every module with names of its own; I had it reverted and made `docs/architecture.md` the source of truth for every later step.
+- **Biggest lesson learned:** ask for evidence, not claims. A test I never saw fail, a "verified" README recipe and a log entry saying no invisible character was left were all wrong until a tool or a run checked them.
 
 ---
 
