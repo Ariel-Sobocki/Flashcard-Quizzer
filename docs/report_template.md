@@ -85,7 +85,7 @@ Como fortaleza, encontraba casos raros cuando se lo pedía (un JSON con 100.000 
 
 ### Testing Strategy
 
-Tests unitarios por módulo, tres de integración con módulos reales y mutación manual: 155 tests y 100% de cobertura de líneas y ramas. No agregué tests que solo subían el porcentaje; la única línea sin cubrir quedó excluida y justificada en `.coveragerc`.
+Tests unitarios por módulo, tres de integración con módulos reales y mutación manual: 156 tests y 100% de cobertura de líneas y ramas. No agregué tests que solo subían el porcentaje; la única línea sin cubrir quedó excluida y justificada en `.coveragerc`.
 
 ### Design Patterns Used
 
@@ -117,8 +117,8 @@ Ocho módulos con una responsabilidad cada uno. Solo `ui.py` y `main.py` usan la
 
 ### Metrics
 
-- Lines of code: 927 de producción y 1.775 de tests
-- Test coverage: 100% (320 sentencias y 64 ramas)
+- Lines of code: 935 de producción y 1.793 de tests
+- Test coverage: 100% (322 sentencias y 66 ramas)
 - Number of functions/classes: 59 definiciones, 11 de ellas clases
 - Linting score: flake8, mypy, bandit, black e isort sin advertencias
 
@@ -169,4 +169,4 @@ Ver `docs/ai_edit_log.md`; las entradas clave son el plan de arquitectura, Strat
 
 ### Appendix B: Code Statistics
 
-`python -m pytest --cov=. --cov-branch`: 155 passed, 100%.
+`python -m pytest --cov=. --cov-branch`: 156 passed, 100%.
