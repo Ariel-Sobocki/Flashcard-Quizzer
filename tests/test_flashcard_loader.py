@@ -58,10 +58,13 @@ def test_load_invalid_json(tmp_path: Path) -> None:
     assert isinstance(exc_info.value.__cause__, json.JSONDecodeError)
 
 
-def test_load_missing_required_field(tmp_path: Path) -> None:
-    path = write_deck(tmp_path, '[{"front": "API"}]')
+@pytest.mark.parametrize("missing", ["front", "back"])
+def test_load_missing_required_field(tmp_path: Path, missing: str) -> None:
+    card = {"front": "API", "back": "Application Programming Interface"}
+    del card[missing]
+    path = write_deck(tmp_path, json.dumps([card]))
 
-    with pytest.raises(FlashcardLoadError):
+    with pytest.raises(FlashcardLoadError, match=f'le falta "{missing}"'):
         load_flashcards(path)
 
 

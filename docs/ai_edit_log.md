@@ -575,6 +575,66 @@ Con `--stats` (`python main.py -m random -f data/glossary.json --stats`, prueba 
 
 ---
 
+### 2026-12-02 - Integración, cobertura y test de mutación
+
+**Context:** Paso 7: agregar el test de integración obligatorio, llevar la cobertura a más de 80% (meta de más de 90%) y comprobar con un test de mutación que los tests detectan errores reales, no que solo suben el porcentaje.
+
+**AI Tool Used:** Claude Code
+
+**Prompt/Request:**
+
+- **Prompt A (RED/verificación):** crear tests/test_integration.py con `test_full_session` (mazo de 3 cartas en `tmp_path`, `load_flashcards`, `QuizModeFactory.create('sequential', ...)` y `QuizEngine` con un `answer_provider` falso que acierta 2 y falla 1; verificar `total == 3`, `correct == 2`, `accuracy == pytest.approx(66.67, abs=0.01)` y que `missed_terms` sea exactamente el término fallado), `test_full_session_adaptive` (el término fallado vuelve y después se acierta; verificar el total de preguntas y que figure en `missed_terms`) y `test_session_exit_midway` (el usuario sale después de la primera respuesta). Módulos reales, sin mocks, salvo el `answer_provider`. "Si alguno falla, no corrijas el código de producción todavía: mostrame el error y tu diagnóstico."
+- **Prompt B (cobertura):** "Corré python -m pytest --cov=. --cov-report=term-missing --cov-report=html y mostrame la tabla. Por cada línea sin cubrir, decime si: (a) falta un test de un caso límite real, que tenés que agregar; (b) es código muerto, que hay que proponer borrar; o (c) es código que no se puede testear de forma razonable, que hay que justificar. Agregá solo los tests del caso (a). No agregues tests sin asserts significativos solo para subir el porcentaje." Después: correrlo también con `--cov-branch` y clasificar lo que aparezca, y aplicar la exclusión en `.coveragerc`.
+- **Prompt C (mutación):** romper el código a propósito, verificar que algún test falle y revertir: (1) sacar el `.lower()` de `check_answer`; (2) que `AdaptiveMode` no reencole las falladas (¿falla `test_adaptive_mode_behavior`?); (3) que `SessionStats.accuracy` devuelva siempre 100 (¿falla `test_full_session`?); (4) que `load_flashcards` no valide `back` (¿falla `test_load_missing_required_field`?). "Si un test no falla, es un test débil: reescribilo."
+- **Prompt D:** parametrizar `test_load_missing_required_field` para `front` y `back`.
+
+**AI Response:**
+
+- **Integración (prompt A):** escribió los 3 tests con un mazo de JSON real (API, CPU, RAM) y un `answer_provider` con respuestas fijas que además anota qué cartas se preguntaron y hace fallar el test si el motor pregunta de más. Los 3 pasaron al primer intento: el código de producción ya existía, así que no hubo fase roja ni nada que diagnosticar.
+  - `test_full_session_adaptive` espera **5 preguntas, no 4**: `AdaptiveMode` saca una carta de pendientes después de 2 aciertos posteriores al fallo (`HITS_TO_CLEAR = 2`) y por defecto hace 3 rondas, así que CPU vuelve en las rondas 2 y 3. El test verifica el orden `API, CPU, RAM, CPU, CPU`, `total == 5`, `correct == 4` y que CPU siga en `missed_terms` aunque después se acertó.
+  - `test_session_exit_midway`: la carta en la que el usuario sale se muestra pero no se cuenta (`total == 1`, `missed_terms == []`).
+- **Cobertura (prompt B):** 138 tests, 99%. Una sola línea sin cubrir, [main.py:111](../main.py) (`sys.exit(main())` dentro de `if __name__ == "__main__":`), clasificada como **(c)**: los tests ya llaman a `main()` y revisan su código de salida; cubrirla exigiría correr el script con `runpy` o un subproceso, un test frágil que solo confirma que Python ejecuta `sys.exit`. No agregó tests. Con `--cov-branch` (62 ramas) apareció solo la rama parcial del mismo `if`, siempre `False` porque los tests importan `main.py`.
+  - **Error de la IA en la exclusión:** propuso `exclude_lines` volviendo a poner `pragma: no cover`. Al aplicarlo apareció sin cubrir [quiz_engine.py:23](../quiz_engine.py), el `if TYPE_CHECKING:`, porque `exclude_lines` reemplaza toda la lista por defecto de coverage 7.16, que también excluye ese patrón. Lo detectó en la corrida siguiente y lo corrigió con `exclude_also`, que suma a los valores por defecto.
+- **Mutación (prompt C):** escribió un script que aplica cada mutación, corre la suite y restaura el archivo en un `finally`; al final comparó sumas MD5 de los tres archivos tocados contra las del principio. Las 4 mutaciones fueron detectadas:
+
+  | # | Mutación | Test nombrado | Tests que fallan |
+  | --- | --- | --- | --- |
+  | 1 | `check_answer` sin `.lower()` | (cualquiera) | 13 |
+  | 2 | `AdaptiveMode` sin rondas de repaso | `test_adaptive_mode_behavior` falla | 8 |
+  | 3 | `accuracy` siempre `100.0` | `test_full_session` falla | 9 |
+  | 4 | sin validar `back` | `test_load_missing_required_field` falla | 5 |
+
+  - La mutación 4 la probó de dos formas. La literal (sacar `"back"` de `REQUIRED_FIELDS`) hace fallar el test por un `KeyError` al construir la carta, no porque detecte la validación faltante. Por eso agregó un mutante "silencioso" que además construye la carta con `raw.get("back", "")`: el mazo se carga sin error y el test falla con `DID NOT RAISE`, que es lo que confirma que el test detecta la falta de validación.
+  - Señaló una debilidad fuera de las 4 mutaciones: `test_load_missing_required_field` solo probaba que faltara `back`, así que dejar de validar `front` no lo hacía fallar.
+- **Prompt D:** parametrizó el test con `missing` en `["front", "back"]`: parte de una carta válida, le borra un solo campo y exige `FlashcardLoadError` con `match=f'le falta "{missing}"'`, así que también revisa que el mensaje nombre el campo. Lo verificó con un mutante silencioso por campo: cada uno hace fallar solo su propio caso.
+
+**Changes Made:**
+
+- Nuevo tests/test_integration.py con los 3 tests de integración.
+- `.coveragerc`: `exclude_also = if __name__ == .__main__.:` en `[report]`, con un comentario que explica por qué `exclude_also` y no `exclude_lines`.
+- `test_load_missing_required_field` parametrizado para `front` y `back`, con verificación del mensaje.
+- Ningún cambio en el código de producción.
+
+**Reasoning:**
+
+- No acepté tests solo para cubrir la línea 111: un test que solo confirma que Python ejecuta `sys.exit` sube el porcentaje sin proteger nada. Excluirla de forma explícita en `.coveragerc` deja documentado por qué no se cubre.
+- `exclude_also` en lugar de `exclude_lines`: reemplazar la lista por defecto escondía otras exclusiones legítimas (`if TYPE_CHECKING:`); sumar a ella cambia solo lo que se pidió.
+- El 100% de cobertura no demuestra que los tests detecten errores; la mutación sí. Por eso la cobertura se tomó como un piso y la mutación como la verificación real.
+- En la mutación 4 no alcanzaba con que el test fallara: había que ver *por qué* fallaba. Un fallo por `KeyError` habría pasado igual con un test que no verificara la validación.
+
+**Outcome:** 139 de 139 tests en verde. Cobertura de 100% en líneas (293) y en ramas (60), con `python -m pytest --cov=. --cov-branch`. Las 4 mutaciones pedidas, y las de no validar `front` o `back` por separado, hacen fallar al menos un test. Los archivos de producción quedaron idénticos al original (verificado con MD5 y `cmp`). Todo corrido con `.venv/bin/python`, porque `python` no está en el PATH.
+
+**Lessons Learned:**
+
+- Un test de integración escrito después del código no pasa por la fase roja: verde al primer intento no prueba que el test sirva. El test de mutación cubrió ese hueco.
+- Hay que leer la especificación del modo antes de escribir el número esperado: "se vuelve a preguntar y se acierta" daba para esperar 4 preguntas, pero con `HITS_TO_CLEAR = 2` y 3 rondas son 5.
+- La cobertura de líneas y la de ramas dieron lo mismo acá, pero conviene correr las dos: la de ramas encuentra `if` que nunca se saltean.
+- Cambiar una configuración por defecto puede tener efectos que no se ven en el diff: `exclude_lines` borró una exclusión que ni sabíamos que existía. Volver a correr la cobertura después del cambio lo mostró enseguida.
+- En un test de mutación importa el motivo del fallo, no solo que falle. Un mutante "silencioso" que no rompe nada más es la prueba honesta.
+- Un test que verifica solo el tipo de excepción es débil; agregar `match=` sobre el mensaje lo ata al caso que dice probar.
+
+---
+
 ### [Date] - [Brief Description]
 
 **Context:** 

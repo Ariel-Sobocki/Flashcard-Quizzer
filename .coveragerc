@@ -7,3 +7,8 @@ omit =
 
 [report]
 show_missing = True
+# Lines that only run when a module is executed as a script. exclude_also
+# adds to coverage's default exclusions (pragma: no cover, if TYPE_CHECKING:)
+# instead of replacing them, as exclude_lines would.
+exclude_also =
+    if __name__ == .__main__.:
