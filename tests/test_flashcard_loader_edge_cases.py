@@ -20,7 +20,7 @@ def test_deeply_nested_json_raises_load_error(tmp_path: Path) -> None:
     path = tmp_path / "nested.json"
     path.write_text("[" * 100_000 + "]" * 100_000, encoding="utf-8")
 
-    with pytest.raises(FlashcardLoadError, match="anidado") as exc_info:
+    with pytest.raises(FlashcardLoadError, match="nested too deeply") as exc_info:
         load_flashcards(path)
 
     assert isinstance(exc_info.value.__cause__, RecursionError)
@@ -73,7 +73,7 @@ def test_symlink_loop_raises_load_error(tmp_path: Path) -> None:
 
 
 def test_directory_raises_load_error(tmp_path: Path) -> None:
-    with pytest.raises(FlashcardLoadError, match="directorio") as exc_info:
+    with pytest.raises(FlashcardLoadError, match="is a directory") as exc_info:
         load_flashcards(tmp_path)
 
     assert isinstance(exc_info.value.__cause__, IsADirectoryError)
@@ -88,7 +88,7 @@ def test_unreadable_file_raises_load_error(tmp_path: Path) -> None:
     path.write_text('[{"front": "a", "back": "b"}]', encoding="utf-8")
     path.chmod(0o000)
     try:
-        with pytest.raises(FlashcardLoadError, match="permiso") as exc_info:
+        with pytest.raises(FlashcardLoadError, match="Permission denied") as exc_info:
             load_flashcards(path)
     finally:
         path.chmod(0o600)

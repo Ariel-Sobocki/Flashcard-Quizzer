@@ -66,31 +66,31 @@ def _read_deck_json(path: str | Path) -> Any:
     try:
         return read_json_file(path)
     except FileNotFoundError as err:
-        raise FlashcardLoadError(f"No se encontró el archivo: {path}") from err
+        raise FlashcardLoadError(f"File not found: {path}") from err
     except IsADirectoryError as err:
-        raise FlashcardLoadError(f"La ruta es un directorio: {path}") from err
+        raise FlashcardLoadError(f"Path is a directory: {path}") from err
     except PermissionError as err:
-        raise FlashcardLoadError(f"Sin permiso para leer: {path}") from err
+        raise FlashcardLoadError(f"Permission denied: {path}") from err
     except UnicodeDecodeError as err:
-        raise FlashcardLoadError(f"El archivo no es UTF-8 válido: {path}") from err
+        raise FlashcardLoadError(f"File is not valid UTF-8: {path}") from err
     except json.JSONDecodeError as err:
         raise FlashcardLoadError(
-            f"JSON mal formado en {path}: línea {err.lineno}, "
-            f"columna {err.colno}: {err.msg}"
+            f"Malformed JSON in {path}: line {err.lineno}, "
+            f"column {err.colno}: {err.msg}"
         ) from err
     except ValueError as err:
         # Must come after JSONDecodeError, which is a ValueError subclass.
         # Raised, for example, by integers longer than Python's digit limit.
-        raise FlashcardLoadError(f"Valor JSON no válido en {path}: {err}") from err
+        raise FlashcardLoadError(f"Invalid JSON value in {path}: {err}") from err
     except RecursionError as err:
         raise FlashcardLoadError(
-            f"JSON demasiado anidado en {path}: no se puede procesar"
+            f"JSON nested too deeply in {path}: cannot be processed"
         ) from err
     except OSError as err:
         # Must come after the specific OSError subclasses above. Covers, for
         # example, a file name that is too long or a loop of symbolic links.
         raise FlashcardLoadError(
-            f"No se pudo leer el archivo {path}: {err.strerror or err}"
+            f"Could not read file {path}: {err.strerror or err}"
         ) from err
 
 
@@ -103,12 +103,12 @@ def _extract_card_list(data: Any, source: str | Path) -> list[Any]:
     """
     if isinstance(data, dict):
         if "cards" not in data:
-            raise FlashcardLoadError(f'{source}: falta la clave "cards"')
+            raise FlashcardLoadError(f'{source}: missing the "cards" key')
         data = data["cards"]
     if not isinstance(data, list):
-        raise FlashcardLoadError(f"{source}: el mazo debe ser una lista de cartas")
+        raise FlashcardLoadError(f"{source}: the deck must be a list of cards")
     if not data:
-        raise FlashcardLoadError(f"{source}: el mazo está vacío")
+        raise FlashcardLoadError(f"{source}: the deck is empty")
     return data
 
 
@@ -129,30 +129,30 @@ def _validate_card(raw: Any, index: int, source: str | Path) -> Flashcard:
     """
     if not isinstance(raw, dict):
         raise FlashcardLoadError(
-            f"{source}: la carta en el índice {index} no es un objeto"
+            f"{source}: the card at index {index} is not an object"
         )
     for field in REQUIRED_FIELDS:
         if field not in raw:
             raise FlashcardLoadError(
-                f'{source}: a la carta en el índice {index} le falta "{field}"'
+                f'{source}: the card at index {index} is missing "{field}"'
             )
         value = raw[field]
         if not isinstance(value, str) or not value.strip():
             raise FlashcardLoadError(
-                f'{source}: en la carta en el índice {index}, "{field}" debe ser '
-                "un texto no vacío"
+                f'{source}: in the card at index {index}, "{field}" must be a '
+                "non-empty string"
             )
         if _has_forbidden_control_char(value.strip()):
             raise FlashcardLoadError(
-                f'{source}: en la carta en el índice {index}, "{field}" tiene '
-                "caracteres de control no permitidos"
+                f'{source}: in the card at index {index}, "{field}" contains '
+                "forbidden control characters"
             )
     # The answer is typed with input(), which reads a single line: a back
     # with a line break could never be answered correctly.
     if "\n" in raw["back"].strip():
         raise FlashcardLoadError(
-            f'{source}: en la carta en el índice {index}, "back" tiene un salto '
-            "de línea y la respuesta se escribe en una sola línea"
+            f'{source}: in the card at index {index}, "back" contains a line '
+            "break, but answers are typed on a single line"
         )
     return Flashcard(front=raw["front"].strip(), back=raw["back"].strip())
 

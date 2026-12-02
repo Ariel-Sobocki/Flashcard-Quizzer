@@ -86,7 +86,7 @@ def test_help_describes_stats_flag(capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert excinfo.value.code == 0
     assert "--stats" in out
-    assert "detallada" in out
+    assert "detailed" in out
 
 
 def test_full_quiz_shows_compact_summary_without_stats_flag(
@@ -101,7 +101,7 @@ def test_full_quiz_shows_compact_summary_without_stats_flag(
     assert code == 0
     assert "50.0%" in out
     assert "API" in out
-    assert "Correctas" not in out
+    assert "Correct answers" not in out
 
 
 def test_full_quiz_with_stats_flag_shows_detailed_table(
@@ -113,7 +113,7 @@ def test_full_quiz_with_stats_flag_shows_detailed_table(
 
     out = capsys.readouterr().out
     assert code == 0
-    assert "Correctas" in out
+    assert "Correct answers" in out
     assert "50.0%" in out
 
 
@@ -168,7 +168,7 @@ def test_ctrl_c_while_loading_returns_130_without_traceback(
 
     out, err = capsys.readouterr()
     assert code == 130
-    assert "Cancelado" in err
+    assert "Cancelled" in err
     assert "Traceback" not in out + err
 
 
@@ -186,7 +186,7 @@ def test_ctrl_c_between_questions_returns_130_without_traceback(
 
     out, err = capsys.readouterr()
     assert code == 130
-    assert "Cancelado" in err
+    assert "Cancelled" in err
     assert "Traceback" not in out + err
 
 
@@ -230,7 +230,7 @@ def test_help_lists_a_newly_registered_mode(
     """Global finding #1: a registered mode shows up in --help with no edits."""
 
     class LastFirstMode(QuizMode):
-        description = "pregunta el mazo del final al principio"
+        description = "asks the deck from last to first"
 
         def next_card(self) -> Flashcard | None:
             return self._cards.pop() if self._cards else None
@@ -244,7 +244,7 @@ def test_help_lists_a_newly_registered_mode(
 
     out = capsys.readouterr().out
     assert re.search(
-        r"^\s+last_first\s+pregunta el mazo del final al principio$",
+        r"^\s+last_first\s+asks the deck from last to first$",
         out,
         re.MULTILINE,
     )

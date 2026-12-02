@@ -48,7 +48,7 @@ def scripted_provider(
         try:
             return next(remaining)
         except StopIteration:
-            pytest.fail(f"Pregunta inesperada: {card.front!r}")
+            pytest.fail(f"Unexpected question: {card.front!r}")
 
     return provider, asked
 

@@ -392,15 +392,15 @@ def test_factory_passes_kwargs_to_random_constructor(factory: Any) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_factory_invalid_name_message_is_in_spanish(factory: Any) -> None:
-    """Finding #1: the -m error reaches the user, in Spanish like data_loader."""
-    with pytest.raises(ValueError, match=r"^Modo de quiz desconocido: 'turbo'\. "):
+def test_factory_invalid_name_message_is_in_english(factory: Any) -> None:
+    """Finding #1: the -m error reaches the user, in English like data_loader."""
+    with pytest.raises(ValueError, match=r"^Unknown quiz mode: 'turbo'\. "):
         factory.create("turbo", make_cards(3))
 
 
-def test_adaptive_mode_max_rounds_message_is_in_spanish() -> None:
-    """Finding #1: the max_rounds error is in Spanish too."""
-    with pytest.raises(ValueError, match="max_rounds debe ser al menos 1"):
+def test_adaptive_mode_max_rounds_message_is_in_english() -> None:
+    """Finding #1: the max_rounds error is in English too."""
+    with pytest.raises(ValueError, match="max_rounds must be at least 1"):
         AdaptiveMode(make_cards(2), max_rounds=0)
 
 
@@ -417,15 +417,15 @@ def test_factory_register_normalizes_the_name(restore_registry: Any) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_empty_deck_message_is_in_spanish() -> None:
+def test_empty_deck_message_is_in_english() -> None:
     """Global finding #7: error messages use the project's language."""
-    with pytest.raises(ValueError, match="al menos una tarjeta"):
+    with pytest.raises(ValueError, match="at least one card"):
         SequentialMode([])
 
 
-def test_register_rejection_message_is_in_spanish(restore_registry: Any) -> None:
+def test_register_rejection_message_is_in_english(restore_registry: Any) -> None:
     """Global finding #7: error messages use the project's language."""
-    with pytest.raises(TypeError, match="no es una subclase de QuizMode"):
+    with pytest.raises(TypeError, match="is not a subclass of QuizMode"):
         restore_registry.register("bad", dict)
 
 
@@ -449,7 +449,7 @@ def test_every_built_in_mode_has_a_description(mode_cls: type[QuizMode]) -> None
 def test_adaptive_description_uses_the_default_max_rounds() -> None:
     """Global finding #1: the help text cannot drift from the real default."""
     rounds = AdaptiveMode.DEFAULT_MAX_ROUNDS
-    assert f"hasta {rounds} rondas" in AdaptiveMode.description
+    assert f"up to {rounds} rounds" in AdaptiveMode.description
 
     mode = AdaptiveMode(make_cards(2))
     asked = run_quiz(mode, always(False))

@@ -8,9 +8,9 @@ Behaviour under test comes from docs/architecture.md:
   shows the correct answer. ``use_color=None`` detects it: no colors if
   stdout is not a TTY or if ``NO_COLOR`` is set.
 * ``render_summary`` always includes the total, the accuracy with one decimal
-  and every missed term ("Omitidos: ninguno" if there are none).
+  and every missed term ("Missed: none" if there are none).
   ``detailed=False`` is one line; ``detailed=True`` is a multi-line table
-  that also shows "Correctas" and "Incorrectas".
+  that also shows "Correct answers" and "Incorrect answers".
 """
 
 import re
@@ -201,8 +201,8 @@ def test_detailed_summary_has_correct_and_incorrect_on_several_lines() -> None:
 
     summary = render_summary(stats, detailed=True)
 
-    assert re.search(r"Correctas\D*2\b", summary)
-    assert re.search(r"Incorrectas\D*1\b", summary)
+    assert re.search(r"Correct answers\D*2\b", summary)
+    assert re.search(r"Incorrect answers\D*1\b", summary)
     assert len(summary.strip().splitlines()) > 1
 
 
@@ -210,7 +210,7 @@ def test_detailed_summary_has_correct_and_incorrect_on_several_lines() -> None:
 def test_summary_without_missed_terms_says_none(detailed: bool) -> None:
     stats = make_stats([("DNS", True), ("API", True)])
 
-    assert "Omitidos: ninguno" in render_summary(stats, detailed)
+    assert "Missed: none" in render_summary(stats, detailed)
 
 
 @pytest.mark.parametrize("detailed", [True, False])
@@ -226,8 +226,8 @@ def test_summary_with_no_answers_shows_zero_accuracy(detailed: bool) -> None:
 
 
 def test_compact_summary_uses_singular_for_one_question() -> None:
-    """Finding #6: "1 pregunta", not "1 preguntas"."""
+    """Finding #6: "1 question", not "1 questions"."""
     summary = render_summary(make_stats([("DNS", True)]), detailed=False)
 
-    assert "1 pregunta " in summary
-    assert "1 preguntas" not in summary
+    assert "1 question " in summary
+    assert "1 questions" not in summary

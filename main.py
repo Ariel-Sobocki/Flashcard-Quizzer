@@ -17,8 +17,8 @@ from ui import ConsoleUI, prompt_answer, render_summary
 EXIT_INTERRUPTED = 130
 
 HOW_TO_QUIT = """\
-Durante el quiz, escribí 'exit' o apretá Ctrl+C (o Ctrl+D) para terminar:
-igual se muestran las estadísticas de lo respondido."""
+During the quiz, type 'exit' or press Ctrl+C (or Ctrl+D) to stop: the
+statistics of the answered questions are still shown."""
 
 # Width of the --help text, like argparse's default for an 80-column terminal.
 HELP_WIDTH = 78
@@ -33,7 +33,7 @@ def _build_epilog() -> str:
     descriptions = QuizModeFactory.descriptions()
     name_width = max(len(name) for name in descriptions)
     indent = " " * (2 + name_width + 2)
-    lines = ["modos:"]
+    lines = ["modes:"]
     for name, description in descriptions.items():
         lines.append(
             textwrap.fill(
@@ -49,7 +49,7 @@ def _build_epilog() -> str:
 def build_parser() -> argparse.ArgumentParser:
     """Build the command-line parser."""
     parser = argparse.ArgumentParser(
-        description="Practicá con tarjetas de memoria (flashcards) en la terminal.",
+        description="Practice with flashcards in the terminal.",
         epilog=_build_epilog(),
         # Keeps the line breaks of the epilog (one line per mode).
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -58,7 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
         "-f",
         "--file",
         required=True,
-        help="Archivo JSON con el mazo de tarjetas.",
+        help="JSON file with the flashcard deck.",
     )
     parser.add_argument(
         "-m",
@@ -68,15 +68,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=QuizModeFactory.normalize_name,
         choices=QuizModeFactory.available_modes(),
         default="sequential",
-        help="Modo de quiz (por defecto: %(default)s).",
+        help="Quiz mode (default: %(default)s).",
     )
     parser.add_argument(
         "--stats",
         action="store_true",
-        help=(
-            "Muestra la tabla de estadísticas detallada "
-            "en lugar del resumen compacto."
-        ),
+        help="Show the detailed statistics table instead of the compact summary.",
     )
     return parser
 
@@ -99,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         # Ctrl+C at the answer prompt never gets here: prompt_answer turns
         # it into None. This covers the rest of the run.
-        print("\nCancelado.", file=sys.stderr)
+        print("\nCancelled.", file=sys.stderr)
         return EXIT_INTERRUPTED
 
 

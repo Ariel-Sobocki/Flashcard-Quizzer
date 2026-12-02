@@ -251,7 +251,7 @@ def test_run_twice_raises_and_does_not_finish_again() -> None:
     engine.attach(SpyObserver(events))
     engine.run()
 
-    with pytest.raises(RuntimeError, match="solo se puede llamar una vez"):
+    with pytest.raises(RuntimeError, match="can only be called once"):
         engine.run()
 
     assert [event[0] for event in events].count("finish") == 1

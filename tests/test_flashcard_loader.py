@@ -64,7 +64,7 @@ def test_load_missing_required_field(tmp_path: Path, missing: str) -> None:
     del card[missing]
     path = write_deck(tmp_path, json.dumps([card]))
 
-    with pytest.raises(FlashcardLoadError, match=f'le falta "{missing}"'):
+    with pytest.raises(FlashcardLoadError, match=f'is missing "{missing}"'):
         load_flashcards(path)
 
 
@@ -133,7 +133,7 @@ def test_load_missing_file_raises_load_error(tmp_path: Path) -> None:
         pytest.param('[{"back": "x"}]', id="missing-front"),
         pytest.param('["API"]', id="card-not-object"),
         pytest.param("42", id="root-number"),
-        pytest.param('"hola"', id="root-string"),
+        pytest.param('"hello"', id="root-string"),
         pytest.param("null", id="root-null"),
         pytest.param('{"cards": "x"}', id="cards-not-list"),
         pytest.param(
@@ -161,7 +161,7 @@ def test_invalid_json_message_mentions_line(tmp_path: Path) -> None:
     with pytest.raises(FlashcardLoadError) as exc_info:
         load_flashcards(path)
 
-    assert re.search(r"(?i)\b(line|l[ií]nea)\s*3\b", str(exc_info.value))
+    assert re.search(r"(?i)\bline\s*3\b", str(exc_info.value))
 
 
 def test_missing_field_message_mentions_card_index(tmp_path: Path) -> None:
@@ -175,16 +175,16 @@ def test_missing_field_message_mentions_card_index(tmp_path: Path) -> None:
         load_flashcards(path)
 
     message = str(exc_info.value)
-    assert re.search(r"(?i)\b(index|[ií]ndice|card|carta)\s*#?\s*2\b", message)
+    assert re.search(r"(?i)\bindex\s*2\b", message)
     assert "back" in message
 
 
 @pytest.mark.parametrize(
     ("card", "field"),
     [
-        pytest.param({"front": "Hola\x1b[2J", "back": "x"}, "front", id="csi-clear"),
+        pytest.param({"front": "Hello\x1b[2J", "back": "x"}, "front", id="csi-clear"),
         pytest.param(
-            {"front": "A", "back": "\x1b]0;titulo\x07"}, "back", id="osc-title"
+            {"front": "A", "back": "\x1b]0;title\x07"}, "back", id="osc-title"
         ),
         pytest.param({"front": "A\x9b2J", "back": "x"}, "front", id="c1-csi"),
         pytest.param({"front": "A", "back": "x\x7f"}, "back", id="delete"),
@@ -201,14 +201,14 @@ def test_control_characters_are_rejected(
         load_flashcards(path)
 
     message = str(exc_info.value)
-    assert "índice 1" in message
+    assert "index 1" in message
     assert f'"{field}"' in message
-    assert "caracteres de control" in message
+    assert "control characters" in message
 
 
 def test_newline_and_tab_inside_a_card_are_allowed(tmp_path: Path) -> None:
     """Global finding #3: only the harmful control characters are rejected."""
-    card = {"front": "línea 1\nlínea 2", "back": "a\tb"}
+    card = {"front": "line 1\nline 2", "back": "a\tb"}
     path = write_deck(tmp_path, json.dumps([card]))
 
     assert load_flashcards(path) == [Flashcard(front=card["front"], back=card["back"])]
@@ -220,16 +220,16 @@ def test_newline_inside_back_is_rejected(tmp_path: Path) -> None:
     A ``back`` with a line break could never be answered correctly, so the
     deck is rejected when it loads, naming the card and the field.
     """
-    cards = [{"front": "OK", "back": "ok"}, {"front": "Q", "back": "línea 1\nlínea 2"}]
+    cards = [{"front": "OK", "back": "ok"}, {"front": "Q", "back": "line 1\nline 2"}]
     path = write_deck(tmp_path, json.dumps(cards))
 
     with pytest.raises(FlashcardLoadError) as exc_info:
         load_flashcards(path)
 
     message = str(exc_info.value)
-    assert "índice 1" in message
+    assert "index 1" in message
     assert '"back"' in message
-    assert "salto de línea" in message
+    assert "line break" in message
 
 
 # --------------------------------------------------------------------------
@@ -238,9 +238,9 @@ def test_newline_inside_back_is_rejected(tmp_path: Path) -> None:
 
 
 def test_read_json_file_returns_parsed_json(tmp_path: Path) -> None:
-    path = write_deck(tmp_path, '{"cards": [{"front": "Ñandú", "back": "ave"}]}')
+    path = write_deck(tmp_path, '{"cards": [{"front": "Ñandú", "back": "bird"}]}')
 
-    assert read_json_file(path) == {"cards": [{"front": "Ñandú", "back": "ave"}]}
+    assert read_json_file(path) == {"cards": [{"front": "Ñandú", "back": "bird"}]}
 
 
 def test_read_json_file_accepts_str_path(tmp_path: Path) -> None:

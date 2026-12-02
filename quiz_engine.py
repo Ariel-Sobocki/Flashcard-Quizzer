@@ -37,9 +37,9 @@ class QuizMode(ABC):
     """Strategy interface: picks the next card and learns from each answer.
 
     Attributes:
-        description: One line for ``--help`` saying what the mode does, in
-            the user's language. ``main.py`` lists every registered mode
-            with it, so a new mode never needs an edit there.
+        description: One line for ``--help`` saying what the mode does.
+            ``main.py`` lists every registered mode with it, so a new mode
+            never needs an edit there.
     """
 
     description: ClassVar[str] = ""
@@ -54,7 +54,7 @@ class QuizMode(ABC):
             ValueError: If ``cards`` is empty.
         """
         if not cards:
-            raise ValueError("Un quiz necesita al menos una tarjeta.")
+            raise ValueError("A quiz needs at least one card.")
         self._cards = list(cards)
 
     @abstractmethod
@@ -73,7 +73,7 @@ class QuizMode(ABC):
 class SequentialMode(QuizMode):
     """Asks every card exactly once, in deck order (1 to N)."""
 
-    description = "pregunta cada tarjeta una vez, en el orden del mazo"
+    description = "asks every card once, in deck order"
 
     def __init__(self, cards: list[Flashcard]) -> None:
         """Start at the first card of the deck.
@@ -99,7 +99,7 @@ class RandomMode(SequentialMode):
     It is a sequential pass over a shuffled copy of the deck.
     """
 
-    description = "pregunta cada tarjeta una vez, en orden aleatorio"
+    description = "asks every card once, in random order"
 
     def __init__(
         self, cards: list[Flashcard], rng: random.Random | None = None
@@ -135,8 +135,8 @@ class AdaptiveMode(QuizMode):
     HITS_TO_CLEAR = 2
     DEFAULT_MAX_ROUNDS = 3
     description = (
-        "repite las tarjetas falladas, primero las más falladas "
-        f"(hasta {DEFAULT_MAX_ROUNDS} rondas)"
+        "repeats the missed cards, most missed first "
+        f"(up to {DEFAULT_MAX_ROUNDS} rounds)"
     )
 
     def __init__(
@@ -153,9 +153,7 @@ class AdaptiveMode(QuizMode):
         """
         super().__init__(cards)
         if max_rounds < 1:
-            raise ValueError(
-                f"max_rounds debe ser al menos 1; se recibió {max_rounds}."
-            )
+            raise ValueError(f"max_rounds must be at least 1; got {max_rounds}.")
         self._max_rounds = max_rounds
         self._round = 1
         self._queue: deque[Flashcard] = deque(self._cards)
@@ -237,7 +235,7 @@ class QuizModeFactory:
         except KeyError:
             valid = ", ".join(cls.available_modes())
             raise ValueError(
-                f"Modo de quiz desconocido: {name!r}. Modos válidos: {valid}."
+                f"Unknown quiz mode: {name!r}. Valid modes: {valid}."
             ) from None
         return mode_cls(cards, **kwargs)
 
@@ -262,7 +260,7 @@ class QuizModeFactory:
             TypeError: If ``mode_cls`` is not a subclass of ``QuizMode``.
         """
         if not (isinstance(mode_cls, type) and issubclass(mode_cls, QuizMode)):
-            raise TypeError(f"{mode_cls!r} no es una subclase de QuizMode.")
+            raise TypeError(f"{mode_cls!r} is not a subclass of QuizMode.")
         cls._modes[cls.normalize_name(name)] = mode_cls
 
     @staticmethod
@@ -329,7 +327,7 @@ class QuizEngine:
             RuntimeError: If ``run()`` was already called on this engine.
         """
         if self._has_run:
-            raise RuntimeError("run() solo se puede llamar una vez por motor.")
+            raise RuntimeError("run() can only be called once per engine.")
         self._has_run = True
         while (card := self._mode.next_card()) is not None:
             for observer in self._observers:

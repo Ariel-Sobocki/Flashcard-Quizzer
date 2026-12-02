@@ -44,9 +44,9 @@ class ConsoleUI(QuizObserver):
     def on_answer(self, card: Flashcard, answer: str, correct: bool) -> None:
         """Show a green hit, or a red miss with the correct answer."""
         if correct:
-            print(self._paint("¡Correcto!", GREEN))
+            print(self._paint("Correct!", GREEN))
         else:
-            print(self._paint(f"Incorrecto. La respuesta era: {card.back}", RED))
+            print(self._paint(f"Incorrect. The answer was: {card.back}", RED))
 
     def on_finish(self, stats: SessionStats) -> None:
         """Do nothing: ``main`` prints the summary with ``render_summary``."""
@@ -71,7 +71,7 @@ def prompt_answer(card: Flashcard) -> str | None:
         The typed text, or ``None`` if the user wants to quit.
     """
     try:
-        answer = input(f"Tu respuesta ('{EXIT_COMMAND}' para salir): ")
+        answer = input(f"Your answer ('{EXIT_COMMAND}' to quit): ")
     except (KeyboardInterrupt, EOFError):
         print()  # Ctrl+C / Ctrl+D leave the cursor on the prompt line.
         return None
@@ -84,25 +84,23 @@ def render_summary(stats: SessionStats, detailed: bool) -> str:
     """Format the statistics of a quiz.
 
     Both formats show the total, the accuracy with one decimal and every
-    missed term ("Omitidos: ninguno" if there are none).
+    missed term ("Missed: none" if there are none).
 
     Args:
         stats: The statistics of the run.
         detailed: ``False`` for one line; ``True`` for a table that also
             shows the correct and incorrect answers.
     """
-    missed = "Omitidos: " + (", ".join(stats.missed_terms) or "ninguno")
+    missed = "Missed: " + (", ".join(stats.missed_terms) or "none")
     accuracy = f"{stats.accuracy:.1f}%"
     if not detailed:
-        questions = "pregunta" if stats.total == 1 else "preguntas"
-        return (
-            f"Resumen: {stats.total} {questions} · {accuracy} de precisión · {missed}"
-        )
+        questions = "question" if stats.total == 1 else "questions"
+        return f"Summary: {stats.total} {questions} · {accuracy} accuracy · {missed}"
     rows = [
-        ("Total de preguntas", str(stats.total)),
-        ("Correctas", str(stats.correct)),
-        ("Incorrectas", str(stats.total - stats.correct)),
-        ("Precisión", accuracy),
+        ("Total questions", str(stats.total)),
+        ("Correct answers", str(stats.correct)),
+        ("Incorrect answers", str(stats.total - stats.correct)),
+        ("Accuracy", accuracy),
     ]
     return _render_table(rows, missed)
 
